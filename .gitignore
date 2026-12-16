@@ -20,3 +20,6 @@ MemoryCaptures/
 *.mdb
 
 sysinfo.txt
+
+# Claude Code のローカル専用設定
+.claude/settings.local.json
