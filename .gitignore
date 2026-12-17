@@ -23,7 +23,3 @@ sysinfo.txt
 
 # Claude Code のローカル専用設定
 .claude/settings.local.json
-
-# Gate 0 のローカル実行で使う外部ツールと一時フォルダ（docs/harness/gate0.md）
-.gate0-tools/
-.gate0-tmp/

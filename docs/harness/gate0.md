@@ -61,7 +61,7 @@ PR を作る・更新する・本文を編集する
 ## ローカルでの実行
 
 ```sh
-# 外部ツールを取得する（初回だけ。.gate0-tools/ は .gitignore で Git の管理外にしてある）
+# 外部ツールを取得する（初回だけ。.gate0-tools/ はコミットしない。.git/info/exclude に書いておく）
 python tools/gate0/fetch_tools.py --dest .gate0-tools
 
 # 検査（PR 本文がないので G0-7 は SKIP になる）
