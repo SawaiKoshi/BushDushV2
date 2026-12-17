@@ -30,6 +30,7 @@ GATE_NAMES = {".gitattributes"}
 # 箇条書きの記号の後の空白は 1〜4 文字（5 文字以上はリストの中のコードブロックになる）
 DECLARATION = re.compile(r"[ ]{0,3}(?:[-*][ ]{1,4})?品質ゲートの変更[ \t]*[:：][ \t]*あり[ \t]*")
 LIST_OR_QUOTE_PREFIX = re.compile(r"[ ]*(?:(?:[-*+]|[0-9]{1,9}[.)])[ ]+|>[ ]?)*")
+QUOTE_PREFIX = re.compile(r"[ ]*(?:>[ ]?)*")
 MAX_BODY = 65536  # GitHub の PR 本文の上限（文字）
 
 
@@ -40,13 +41,18 @@ def is_gate(path: str) -> bool:
 def has_declaration(body: str) -> bool:
     """表示される行（HTML コメントとコードブロックの外）に宣言があるか。改行コードは CRLF も LF も同じに扱う。
 
-    リストの中のコードブロック（字下げしたフェンス）も除くため、字下げの深さにかかわらず、
-    ``` か ~~~ で始まる行をフェンスとして扱う（宣言を数えない方向に倒す。安全側）。
+    リストの中のコードブロック（字下げしたフェンスや「- ```」）も除くため、フェンスを開く行は、
+    字下げの深さとリストの記号にかかわらず探す（宣言を数えない方向に倒す。安全側）。
+    フェンスを閉じる行は、空白と引用の > だけを除いて探し、開いたフェンスとの字下げの差が 3 文字以内のときだけ閉じる
+    （コードの中身の「- ```」で閉じないように）。外側のコードブロック（_clean_lines が判定）の中は見ない。
     """
     fence = None  # (記号, 長さ, 開始の列)
     for line, in_fence in _clean_lines(body):
-        # リストの記号（-、*、+、1.）と引用（>）を除いた位置で、フェンスを探す（「- ```」のような開き方もある）
-        m = LIST_OR_QUOTE_PREFIX.match(line)
+        if in_fence:
+            fence = None  # 外側のコードブロックの中身。判定は _clean_lines に任せる
+            continue
+        # 開く行はリストの記号（-、*、+、1.）と引用（>）を、閉じる行は空白と引用だけを除いた位置で探す
+        m = (LIST_OR_QUOTE_PREFIX if fence is None else QUOTE_PREFIX).match(line)
         col = m.end()
         rest = line[col:]
         if rest[:3] in ("```", "~~~"):
@@ -57,7 +63,7 @@ def has_declaration(body: str) -> bool:
             elif ch == fence[0] and run >= fence[1] and rest.strip(ch).strip() == "" and abs(col - fence[2]) <= 3:
                 fence = None  # 閉じるのは、開いたフェンスと字下げの差が 3 文字以内のときだけ
             continue
-        if fence is None and not in_fence and DECLARATION.fullmatch(line):
+        if fence is None and DECLARATION.fullmatch(line):
             return True
     return False
 

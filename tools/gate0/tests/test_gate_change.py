@@ -133,6 +133,16 @@ class RunTests(RepoTestCase):
         body = "- item\n\n    ```\n            ```\n  品質ゲートの変更: あり\n    ```\n"
         self.assertEqual(gate_change.run(self.ctx(self.gate_head(), body)).status, Status.FAIL)
 
+    def test_list_marker_fence_inside_code_does_not_close(self):
+        # 最終確認 Claude #1: コードの中身の「- ```」でフェンスを閉じない
+        body = "- ```\n  - ```\n  品質ゲートの変更: あり\n  ```\n"
+        self.assertEqual(gate_change.run(self.ctx(self.gate_head(), body)).status, Status.FAIL)
+
+    def test_list_fence_inside_outer_code_block_does_not_flip_state(self):
+        # 最終確認 Claude #4: 外側のコードブロックの中の「- ```」で、状態が反転しない
+        body = "```\n- ```\n```\n品質ゲートの変更: あり\n"
+        self.assertEqual(gate_change.run(self.ctx(self.gate_head(), body)).status, Status.PASS)
+
     def test_declaration_after_closed_fence_passes(self):
         body = "```\nコード\n```\n品質ゲートの変更: あり\n"
         self.assertEqual(gate_change.run(self.ctx(self.gate_head(), body)).status, Status.PASS)

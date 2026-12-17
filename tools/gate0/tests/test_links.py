@@ -282,6 +282,22 @@ class UnitTests(unittest.TestCase):
                 text = f"text <!--\n{sep}\n[x](missing.md)\n-->\n"
                 self.assertIn((3, "missing.md"), links.extract_links(text))
 
+    def test_thematic_break_and_setext_underline_end_paragraph(self):
+        # 最終確認 Claude #2
+        for sep in ("---", "***", "___", "===", "- - -"):
+            with self.subTest(sep=sep):
+                text = f"見出し <!-- [x](missing.md)\n{sep}\n-->\n"
+                self.assertIn((1, "missing.md"), links.extract_links(text))
+
+    def test_many_closed_comment_lines_are_fast(self):
+        # 最終確認 Claude #3: 同じ行で閉じるコメントや、コメントの中の行では、後の行を走査しない
+        import time
+        for row in ("ordinary <!-- ok -->\n", "a <!--\n"):
+            with self.subTest(row=row):
+                start = time.monotonic()
+                links.extract_links(row * 8000)
+                self.assertLess(time.monotonic() - start, 1.0)
+
     def test_long_paragraph_is_linear_time(self):
         import time
         text = "ordinary text\n" * 20000

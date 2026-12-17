@@ -100,11 +100,11 @@ def _has_opening_bracket(line: str, close: int) -> bool:
     return False
 
 
-def _blank_code_and_comments(line: str, in_comment: bool, later: str = "") -> tuple[str, bool]:
+def _blank_code_and_comments(line: str, in_comment: bool, closes_later: bool = False) -> tuple[str, bool]:
     """インラインコードと HTML コメントを空白にする。行の前から順に、先に始まったほうを優先する。
 
     コメントの中のバッククォートは文字、インラインコードの中の <!-- も文字として扱う（CommonMark と同じ）。
-    later は、同じ段落のこの行より後の行（行の途中で始まるコメントが、後の行で閉じるかを調べるため）。
+    closes_later は、同じ段落のこの行より後の行に --> があるか（行の途中で始まるコメントが後の行で閉じるか）。
     """
     out: list[str] = []
     i = 0
@@ -123,7 +123,7 @@ def _blank_code_and_comments(line: str, in_comment: bool, later: str = "") -> tu
             # 行頭（字下げ 3 文字まで）で始まるコメントは、行をまたいでよい（HTML ブロック）。
             # 行の途中で始まるコメントは、同じ段落の中で閉じるときだけコメントにする（閉じなければ文字）
             at_block_start = i <= 3 and line[:i].strip(" ") == ""
-            if at_block_start or line.find("-->", i + 4) >= 0 or "-->" in later:
+            if at_block_start or line.find("-->", i + 4) >= 0 or closes_later:
                 in_comment = True
                 continue
             out.append(line[i])
@@ -164,21 +164,26 @@ def _blank_code_and_comments(line: str, in_comment: bool, later: str = "") -> tu
 
 
 # 段落を終わらせるブロックの始まり（リスト、見出し、フェンス、引用、HTML のブロック）
-BLOCK_START = re.compile(r"^[ ]{0,3}(?:[-*+][ \t]|[0-9]{1,9}[.)][ \t]|#{1,6}(?:[ \t]|$)|```|~~~|>|<)")
+BLOCK_START = re.compile(
+    r"^[ ]{0,3}(?:[-*+][ \t]|[0-9]{1,9}[.)][ \t]|#{1,6}(?:[ \t]|$)|```|~~~|>|<"
+    # 区切り線（--- *** ___）と、setext 見出しの下線（=== ---）
+    r"|(?:-[ \t]*){3,}$|(?:\*[ \t]*){3,}$|(?:_[ \t]*){3,}$|=+[ \t]*$|-+[ \t]*$)")
 
 
-def _paragraph_rest(lines: list[str], start: int) -> str:
-    """lines[start:] のうち、同じ段落に属する行（空行かブロックの始まりの手前まで）。
+def _close_later_in_paragraph(lines: list[str]) -> list[bool]:
+    """各行について、同じ段落の後の行（空行かブロックの始まりの手前まで）に --> があるか。
 
-    行の途中で始まるコメントが閉じるかどうかを調べるときだけ呼ぶ（呼ぶ回数を減らして、処理時間を抑える）。
+    行の途中で始まるコメントが、後の行で閉じるかどうかの判定に使う。後ろから 1 回だけ走査する（線形の時間）。
     段落の終わりを早めに判定するので、コメントでないと判断する方向（リンクを検査する方向）に倒れる。
     """
-    rest = []
-    for nxt in lines[start:]:
+    n = len(lines)
+    result = [False] * n
+    for i in range(n - 2, -1, -1):
+        nxt = lines[i + 1]
         if not nxt.strip() or BLOCK_START.match(nxt):
-            break
-        rest.append(nxt)
-    return "\n".join(rest)
+            continue  # 次の行から別のブロック
+        result[i] = "-->" in nxt or result[i + 1]
+    return result
 
 
 def extract_links(text: str) -> list[tuple[int, str]]:
@@ -187,6 +192,7 @@ def extract_links(text: str) -> list[tuple[int, str]]:
     fence: tuple[str, int] | None = None
     in_comment = False
     all_lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    closes_later = _close_later_in_paragraph(all_lines)
     for no, line in enumerate(all_lines, start=1):
         stripped = line.lstrip(" ")
         indent = len(line) - len(stripped)
@@ -202,8 +208,7 @@ def extract_links(text: str) -> list[tuple[int, str]]:
                 continue
         if fence is not None:
             continue
-        later = _paragraph_rest(all_lines, no) if "<!--" in line else ""
-        code_free, in_comment = _blank_code_and_comments(line, in_comment, later)
+        code_free, in_comment = _blank_code_and_comments(line, in_comment, closes_later[no - 1])
         pos = 0
         while True:
             at = code_free.find("](", pos)
