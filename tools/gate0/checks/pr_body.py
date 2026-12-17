@@ -67,11 +67,13 @@ def _clean_lines(body: str) -> list[tuple[str, bool]]:
             if indent <= 3 and stripped[:3] in ("```", "~~~"):
                 ch = stripped[0]
                 run = len(stripped) - len(stripped.lstrip(ch))
+                # バッククォートのフェンスの情報文字列には ` を含められない（含む行は段落で、フェンスを開かない）
                 if fence is None:
-                    fence = (ch, run)
-                    out.append((line, True))
-                    continue
-                if ch == fence[0] and run >= fence[1] and stripped.strip(ch).strip() == "":
+                    if not (ch == "`" and "`" in stripped[run:]):
+                        fence = (ch, run)
+                        out.append((line, True))
+                        continue
+                elif ch == fence[0] and run >= fence[1] and stripped.strip(ch).strip() == "":
                     fence = None
                     out.append((line, True))
                     continue

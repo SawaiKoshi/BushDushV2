@@ -138,10 +138,23 @@ class RunTests(RepoTestCase):
         body = "- ```\n  - ```\n  品質ゲートの変更: あり\n  ```\n"
         self.assertEqual(gate_change.run(self.ctx(self.gate_head(), body)).status, Status.FAIL)
 
-    def test_list_fence_inside_outer_code_block_does_not_flip_state(self):
-        # 最終確認 Claude #4: 外側のコードブロックの中の「- ```」で、状態が反転しない
+    def test_list_fence_inside_outer_code_block_fails_closed(self):
+        # 最終確認 Claude #4 の例。最終確認 3 回目の後は、コードブロックの中の入れ子のフェンスも数え、不合格の方向に倒す
         body = "```\n- ```\n```\n品質ゲートの変更: あり\n"
-        self.assertEqual(gate_change.run(self.ctx(self.gate_head(), body)).status, Status.PASS)
+        self.assertEqual(gate_change.run(self.ctx(self.gate_head(), body)).status, Status.FAIL)
+
+    def test_final3_hidden_declarations_fail(self):
+        # 最終確認 3 回目 Claude #1〜#3
+        for body in ("``` a`\n```\n品質ゲートの変更: あり\n```\n",      # #1 情報文字列に ` がある行はフェンスでない
+                     "- a\n  ```\n```\n品質ゲートの変更: あり\n```\n",   # #2 字下げしたフェンス
+                     '[x]: /u "\n品質ゲートの変更: あり\n"\n',          # #3 参照の定義の複数行のタイトル
+                     '- [x]: /u "\n  品質ゲートの変更: あり\n  "\n'):
+            with self.subTest(body=body):
+                self.assertEqual(gate_change.run(self.ctx(self.gate_head(), body)).status, Status.FAIL)
+
+    def test_tilde_fence_with_backtick_info_still_opens(self):
+        body = "~~~ a`\n品質ゲートの変更: あり\n~~~\n"
+        self.assertEqual(gate_change.run(self.ctx(self.gate_head(), body)).status, Status.FAIL)
 
     def test_declaration_after_any_nested_fence_fails(self):
         # 最終確認 2 Claude A/B と、タブ区切りのリスト: 入れ子のフェンスより後の宣言は数えない（不合格の方向）

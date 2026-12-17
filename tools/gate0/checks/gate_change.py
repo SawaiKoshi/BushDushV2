@@ -31,6 +31,8 @@ GATE_NAMES = {".gitattributes"}
 DECLARATION = re.compile(r"[ ]{0,3}(?:[-*][ ]{1,4})?品質ゲートの変更[ \t]*[:：][ \t]*あり[ \t]*")
 # 入れ子のフェンスを探すときに行頭から除く文字（空白、タブ、引用記号、リスト記号、番号付きリストの数字と記号）
 NESTED_PREFIX_CHARS = " \t>-*+.)0123456789"
+# リンクの参照の定義の始まり（行頭の記号を除いた後）
+REFERENCE_DEFINITION = re.compile(r"\[[^\]]*\]:")
 MAX_BODY = 65536  # GitHub の PR 本文の上限（文字）
 
 
@@ -41,20 +43,26 @@ def is_gate(path: str) -> bool:
 def has_declaration(body: str) -> bool:
     """表示される行（HTML コメントとコードブロックの外）に宣言があるか。改行コードは CRLF も LF も同じに扱う。
 
-    コードブロックの判定は、行頭（字下げ 3 文字まで）のフェンスについて _clean_lines に任せる。
-    リストや引用の中のフェンス（「- ```」「> ```」「-<タブ>```」、字下げ 4 文字以上の ```）は、Markdown の入れ子の解釈が
-    複雑で、宣言をコードの中に隠す余地がある。そのため、宣言より前にそのような行が 1 つでもあれば、
-    宣言を数えない（不合格の方向に倒す）。宣言は、入れ子のフェンスより前に書くこと。
+    コードブロックの判定は、1 列目から始まるフェンスについてだけ _clean_lines に任せる。
+    次の行は、Markdown の入れ子の解釈が複雑で、宣言を表示されない場所に隠す余地がある。そのため、宣言より前に
+    1 つでもあれば、宣言を数えない（不合格の方向に倒す）。
+    - 1 列目以外から始まるフェンス（字下げした ```、「- ```」「> ```」「-<タブ>```」など）。コードブロックの中にあっても数える。
+    - リンクの参照の定義（「[x]: /url "タイトル」。タイトルは複数の行にまたがれ、表示されない）。
+    宣言は、これらより前に書くこと（PR テンプレートでは、最後の「確認事項」にある）。
     """
-    nested_fence_seen = False
+    hidden_possible = False
     for line, in_fence in _clean_lines(body):
+        rest = line.lstrip(NESTED_PREFIX_CHARS)
+        if rest[:3] in ("```", "~~~"):
+            if rest != line:
+                hidden_possible = True
+            continue
         if in_fence:
             continue
-        # 行頭の空白・タブ・引用記号・リスト記号をすべて除いた後がフェンス記号なら、入れ子のフェンスとみなす
-        if line.lstrip(NESTED_PREFIX_CHARS)[:3] in ("```", "~~~"):
-            nested_fence_seen = True
+        if REFERENCE_DEFINITION.match(rest):
+            hidden_possible = True
             continue
-        if not nested_fence_seen and DECLARATION.fullmatch(line):
+        if not hidden_possible and DECLARATION.fullmatch(line):
             return True
     return False
 

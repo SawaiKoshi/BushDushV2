@@ -305,6 +305,17 @@ class AdrReferenceTests(PrBodyBase):
         self.assertFailsWith(build({8: "ADR-00055\n"}), "なし")
 
 
+class CleanLinesTests(unittest.TestCase):
+    def test_backtick_in_info_string_does_not_open_fence(self):
+        # 最終確認 3 回目 Claude #1: 「``` a`」は段落。次の ``` がフェンスを開く
+        lines = pr_body._clean_lines("``` a`\n```\n## 1. x\n```\n")
+        self.assertEqual([f for _, f in lines], [False, True, True, True, False])
+
+    def test_tilde_fence_may_have_backtick_in_info_string(self):
+        lines = pr_body._clean_lines("~~~ a`\n## 1. x\n~~~\n")
+        self.assertEqual([f for _, f in lines], [True, True, True, False])
+
+
 class LimitTests(PrBodyBase):
     def test_too_long(self):
         self.assertFailsWith(build({11: "a" * (pr_body.MAX_BODY_CHARS + 1)}), "長すぎる")
