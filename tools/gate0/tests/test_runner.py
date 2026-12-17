@@ -130,5 +130,41 @@ class MainTests(RepoTestCase):
         self.assertEqual(outs[0]["head"], self.head)
 
 
+class HermeticGitTests(unittest.TestCase):
+    """テストが開発者の Git の設定に頼らないこと（GitHub のランナーと同じ状態）。PR #2 の初回の実測で見つかった問題の回帰テスト。"""
+
+    def test_process_is_isolated_from_user_git_config(self):
+        self.assertEqual(os.environ.get("GIT_CONFIG_NOSYSTEM"), "1")
+        glob = os.environ.get("GIT_CONFIG_GLOBAL", "")
+        self.assertTrue(glob and os.path.isfile(glob) and os.path.getsize(glob) == 0, glob)
+        leaked = [n for n in os.environ if n.startswith("GIT_")
+                  and n not in ("GIT_EXEC_PATH", "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_GLOBAL")]
+        self.assertEqual(leaked, [])
+
+    def test_temp_repo_sees_only_its_own_config(self):
+        from helpers import TempRepo
+        repo = TempRepo()
+        self.addCleanup(repo.cleanup)
+        scopes = {line.split("\t", 1)[0] for line in repo.git("config", "--list", "--show-scope").splitlines()}
+        self.assertEqual(scopes, {"local"})
+
+    def test_merge_without_identity_env_works(self):
+        # 利用者の設定がなくても、一時リポジトリの merge でコミッターの情報が決まる
+        from helpers import TempRepo
+        repo = TempRepo()
+        self.addCleanup(repo.cleanup)
+        repo.write("a.txt", "a\n")
+        repo.commit("a")
+        repo.git("checkout", "-q", "-b", "pr")
+        repo.write("b.txt", "b\n")
+        repo.commit("b")
+        repo.git("checkout", "-q", "main")
+        repo.write("c.txt", "c\n")
+        repo.commit("c")
+        repo.git("checkout", "-q", "pr")
+        repo.git("merge", "-q", "--no-ff", "-m", "merge", "main")
+        self.assertEqual(len(repo.git("rev-list", "--parents", "-1", "HEAD").split()), 3)
+
+
 if __name__ == "__main__":
     unittest.main()

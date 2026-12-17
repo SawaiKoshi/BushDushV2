@@ -1,11 +1,13 @@
 """テスト用の部品: 一時的な Git リポジトリを作り、コミットを積む。
 
 - 一時フォルダは環境変数 GATE0_TMP があればその下に作る（サンドボックスで書ける場所を指定するため）。
-- 利用者の Git 設定に依存しないように、作成者などは毎回明示する。
+- 利用者の Git 設定に依存しないように、読み込んだ時点でテストのプロセスを Git の設定から切り離す
+  （_isolate_git_environment）。一時リポジトリには専用の利用者を設定し、コミットの作成者などは毎回明示する。
 - 異常系の入力に、本物の認証情報や個人情報は使わない。
 """
 from __future__ import annotations
 
+import atexit
 import os
 import subprocess
 import sys
@@ -22,6 +24,32 @@ from lib import Context  # noqa: E402
 NOREPLY = "12345678+example-user@users.noreply.github.com"
 
 
+def _isolate_git_environment() -> None:
+    """このテストのプロセスを、開発者の Git の設定から切り離す（Hermetic Testing）。
+
+    GitHub のランナーには、利用者の Git の設定（名前、メールアドレスなど）がない。ローカルでだけ
+    設定に頼って合格するテストを作らないように、ローカルでもランナーと同じ状態で実行する。
+    実際の設定ファイルは読みも書きもせず、このプロセスの環境変数だけを変える。
+    - 継承された GIT_ で始まる環境変数を消す（GIT_DIR、GIT_AUTHOR_*、GIT_CONFIG_PARAMETERS など）。
+      GIT_EXEC_PATH だけは Git の動作に必要なので残す。
+    - GIT_CONFIG_NOSYSTEM=1 でシステムの設定を、GIT_CONFIG_GLOBAL=空のファイルでグローバルな設定
+      （~/.gitconfig と XDG の設定）を読まない。
+    """
+    for name in [n for n in os.environ if n.startswith("GIT_") and n != "GIT_EXEC_PATH"]:
+        del os.environ[name]
+    root = os.environ.get("GATE0_TMP") or None
+    if root:
+        Path(root).mkdir(parents=True, exist_ok=True)
+    fd, empty = tempfile.mkstemp(prefix="gate0-gitconfig-", dir=root)
+    os.close(fd)
+    atexit.register(lambda: os.path.exists(empty) and os.remove(empty))
+    os.environ["GIT_CONFIG_NOSYSTEM"] = "1"
+    os.environ["GIT_CONFIG_GLOBAL"] = empty
+
+
+_isolate_git_environment()
+
+
 def temp_dir() -> tempfile.TemporaryDirectory:
     """一時フォルダ。GATE0_TMP があれば、その下に作る（書き込める場所が限られる環境のため）。"""
     root = os.environ.get("GATE0_TMP")
@@ -35,9 +63,12 @@ class TempRepo:
         self._tmp = temp_dir()
         self.path = Path(self._tmp.name)
         self.git("init", "-q", "-b", "main")
-        # git config を 2 回呼ぶ代わりに、設定ファイルに直接追記する（プロセスの起動を減らして速くする）
+        # git config を何回も呼ぶ代わりに、設定ファイルに直接追記する（プロセスの起動を減らして速くする）
+        # [user] はこの一時リポジトリ専用の利用者。merge など、commit() 以外でコミッターの情報が要る操作のため
+        # （GitHub のランナーには利用者の設定がなく、ないと終了コード 128 になる）。commit() は環境変数で上書きする
         with open(self.path / ".git" / "config", "a", encoding="utf-8") as fh:
-            fh.write("[core]\n\tautocrlf = false\n[commit]\n\tgpgsign = false\n")
+            fh.write("[core]\n\tautocrlf = false\n[commit]\n\tgpgsign = false\n"
+                     f"[user]\n\tname = Example User\n\temail = {NOREPLY}\n")
 
     def cleanup(self) -> None:
         self._tmp.cleanup()
