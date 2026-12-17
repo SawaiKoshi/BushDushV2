@@ -18,7 +18,8 @@ ID = "G0-5"
 TITLE = "ファイルサイズと Git LFS"
 SOFT_LIMIT = 10 * 1024 * 1024
 HARD_LIMIT = 100 * 1024 * 1024
-LFS_POINTER = re.compile(rb"version https://git-lfs\.github\.com/spec/v1\noid sha256:[0-9a-f]{64}\nsize (?:0|[1-9][0-9]*)\n")
+LFS_POINTER = re.compile(rb"version https://git-lfs\.github\.com/spec/v1\noid sha256:[0-9a-f]{64}\nsize (0|[1-9][0-9]{0,18})\n")
+LFS_MAX_SIZE = 2 ** 63 - 1  # Git LFS が受け付ける size の上限（符号付き 64 ビット）
 
 
 def _attribute_output(ctx: Context, paths: list[str]) -> bytes:
@@ -66,7 +67,8 @@ def _lfs_attributes(ctx: Context, paths: list[str]) -> dict[str, bool]:
 
 def _valid_pointer(data: bytes) -> bool:
     """Git LFS のポインタの書式（version、oid、size の 3 行）に合うか。"""
-    return LFS_POINTER.fullmatch(data) is not None
+    m = LFS_POINTER.fullmatch(data)
+    return m is not None and int(m.group(1)) <= LFS_MAX_SIZE
 
 
 def _head_blobs(ctx: Context) -> dict[str, str]:

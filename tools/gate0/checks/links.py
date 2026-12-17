@@ -31,43 +31,6 @@ ASCII_PUNCT = set(string.punctuation)  # CommonMark でエスケープできる�
 MAX_SHOWN = 200  # Finding に入れるリンク先の最大の長さ
 
 
-def _blank_inline_code(line: str) -> str:
-    """インラインコード（同じ数のバッククォートで囲まれた部分）を空白に置き換える。"""
-    out: list[str] = []
-    i = 0
-    n = len(line)
-    while i < n:
-        if line[i] != "`":
-            out.append(line[i])
-            i += 1
-            continue
-        j = i
-        while j < n and line[j] == "`":
-            j += 1
-        run = j - i
-        # 同じ長さのバッククォートの連続を探す
-        k = j
-        close = -1
-        while k < n:
-            if line[k] == "`":
-                m = k
-                while m < n and line[m] == "`":
-                    m += 1
-                if m - k == run:
-                    close = m
-                    break
-                k = m
-            else:
-                k += 1
-        if close < 0:
-            out.append(line[i:j])  # 閉じていない: 文字として残す
-            i = j
-        else:
-            out.append(" " * (close - i))
-            i = close
-    return "".join(out)
-
-
 def _parse_destination(line: str, pos: int) -> str | None:
     """`](` の直後の位置から、リンク先を読む。読めなければ None。"""
     n = len(line)
@@ -77,7 +40,18 @@ def _parse_destination(line: str, pos: int) -> str | None:
         end = line.find(">", pos + 1)
         if end < 0:
             return None
-        return line[pos + 1:end]
+        inner = line[pos + 1:end]
+        # 山括弧の形でも、バックスラッシュによるエスケープを戻す
+        out_chars: list[str] = []
+        k = 0
+        while k < len(inner):
+            if inner[k] == chr(92) and k + 1 < len(inner) and inner[k + 1] in ASCII_PUNCT:
+                out_chars.append(inner[k + 1])
+                k += 2
+            else:
+                out_chars.append(inner[k])
+                k += 1
+        return "".join(out_chars)
     depth = 0
     out: list[str] = []
     while pos < n:
@@ -123,8 +97,11 @@ def _has_opening_bracket(line: str, close: int) -> bool:
     return False
 
 
-def _blank_html_comments(line: str, in_comment: bool) -> tuple[str, bool]:
-    """HTML コメント（<!-- -->）を空白にする。行をまたぐコメントにも対応する。"""
+def _blank_code_and_comments(line: str, in_comment: bool) -> tuple[str, bool]:
+    """インラインコードと HTML コメントを空白にする。行の前から順に、先に始まったほうを優先する。
+
+    コメントの中のバッククォートは文字、インラインコードの中の <!-- も文字として扱う（CommonMark と同じ）。
+    """
     out: list[str] = []
     i = 0
     n = len(line)
@@ -137,14 +114,37 @@ def _blank_html_comments(line: str, in_comment: bool) -> tuple[str, bool]:
             out.append(" " * (end + 3 - i))
             i = end + 3
             in_comment = False
-        else:
-            start = line.find("<!--", i)
-            if start < 0:
-                out.append(line[i:])
-                break
-            out.append(line[i:start])
-            i = start
+            continue
+        if line.startswith("<!--", i):
             in_comment = True
+            continue
+        if line[i] == "`":
+            j = i
+            while j < n and line[j] == "`":
+                j += 1
+            run = j - i
+            k = j
+            close = -1
+            while k < n:
+                if line[k] == "`":
+                    m = k
+                    while m < n and line[m] == "`":
+                        m += 1
+                    if m - k == run:
+                        close = m
+                        break
+                    k = m
+                else:
+                    k += 1
+            if close < 0:
+                out.append(line[i:j])
+                i = j
+            else:
+                out.append(" " * (close - i))
+                i = close
+            continue
+        out.append(line[i])
+        i += 1
     return "".join(out), in_comment
 
 
@@ -156,7 +156,7 @@ def extract_links(text: str) -> list[tuple[int, str]]:
     for no, line in enumerate(text.replace("\r\n", "\n").replace("\r", "\n").split("\n"), start=1):
         stripped = line.lstrip(" ")
         indent = len(line) - len(stripped)
-        if indent <= 3 and stripped[:3] in ("```", "~~~"):
+        if not in_comment and indent <= 3 and stripped[:3] in ("```", "~~~"):
             ch = stripped[0]
             run = len(stripped) - len(stripped.lstrip(ch))
             if fence is None:
@@ -168,7 +168,7 @@ def extract_links(text: str) -> list[tuple[int, str]]:
                 continue
         if fence is not None:
             continue
-        code_free, in_comment = _blank_html_comments(_blank_inline_code(line), in_comment)
+        code_free, in_comment = _blank_code_and_comments(line, in_comment)
         pos = 0
         while True:
             at = code_free.find("](", pos)

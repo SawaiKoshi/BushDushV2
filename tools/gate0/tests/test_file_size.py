@@ -88,6 +88,16 @@ class FileSizeTests(RepoTestCase):
                 self.assertEqual(Status.FAIL, result.status)
                 self.assertTrue(any("ポインタ" in f.message for f in result.findings))
 
+    def test_lfs_pointer_size_upper_boundary(self):
+        # Git LFS が受け付ける size は符号付き 64 ビットまで（4B-1-R2 Codex #3）
+        self.repo.write(".gitattributes", "*.bin filter=lfs\n")
+        head = (b"version https://git-lfs.github.com/spec/v1\n"
+                b"oid sha256:" + b"0" * 64 + b"\n")
+        for size, expected in ((2 ** 63 - 1, Status.PASS), (2 ** 63, Status.FAIL), (10 ** 25, Status.FAIL)):
+            with self.subTest(size=size):
+                self.repo.write("data.bin", head + b"size " + str(size).encode() + b"\n")
+                self.assertEqual(expected, file_size.run(self.context()).status)
+
     def test_attribute_change_checks_existing_files(self):
         # 既存の実体ファイルを、属性の変更だけで LFS の対象にする（レビュー指摘 4B-1-R1 Codex #4）
         self.repo.write("Assets/tex.bin", b"raw texture data")

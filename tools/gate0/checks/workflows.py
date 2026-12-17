@@ -39,7 +39,9 @@ HOSTED_LABEL = re.compile(r"^(ubuntu|windows|macos)-[0-9a-z.-]+$")
 ALLOWED_TRIGGERS = {"pull_request", "push", "workflow_dispatch", "schedule", "merge_group"}
 PERMISSION_LEVELS = {"read", "none"}
 # secrets の参照と、github.token の直接・間接の参照（github[...]、toJSON(github) など）
-CREDENTIAL_REF = re.compile(r"\bsecrets\b|\bgithub\s*\.\s*token\b|\bgithub\s*\[|\(\s*github\s*\)", re.IGNORECASE)
+CREDENTIAL_REF = re.compile(r"\bsecrets\b|\bgithub\s*\.\s*token\b|\bgithub\s*\[|\bgithub\b\s*(?:\)|,|$)", re.IGNORECASE)
+# ${{ ... }} の式。閉じていない式は、末尾までを式とみなす（安全側）
+EXPRESSION = re.compile(r"\$\{\{(.*?)(?:\}\}|\Z)", re.DOTALL)
 # YAML が改行とみなす文字（単独の CR、NEL、LS、PS）と、タブと LF 以外の制御文字。行を隠せるので拒否する
 BAD_CHARS = re.compile("[\x00-\x08\x0b-\x1f\x7f\x85\u2028\u2029\ufeff]")
 LOCAL_ACTION_PREFIX = "./.github/actions/"
@@ -206,7 +208,10 @@ def policy_findings(path: str, text: str) -> list[Finding]:
 
     for e in entries:
         texts = [t.lower() for t in (e.key, e.value) if t]
-        if any(CREDENTIAL_REF.search(t) for t in texts):
+        # secrets と github の文脈は ${{ }} の式の中でだけ使える。通常の文字列（例: echo no secrets）は対象外。
+        # 式の外では、キーとしての secrets（secrets: inherit など）だけを見る
+        exprs = [x for t in texts for x in EXPRESSION.findall(t)]
+        if e.key == "secrets" or any(CREDENTIAL_REF.search(x) for x in exprs):
             add("secrets か github.token を参照している（Gate 0 では CI に認証情報を渡さない）", e.line)
         if any("pull_request_target" in t or "workflow_run" in t for t in texts):
             add("pull_request_target か workflow_run を使っている（書き込み権限や秘密情報のある状態で PR のコードを動かす危険がある）", e.line)

@@ -236,6 +236,22 @@ class UnitTests(unittest.TestCase):
         self.assertEqual(links.extract_links(text), [(3, "x.md")])
 
 
+    # ---- 4B-1-R2 Codex #4・#5 ----
+    def test_backticks_inside_comment_do_not_extend_comment(self):
+        text = "<!-- `a --> [x](missing.md) `b`\n"
+        self.assertEqual(links.extract_links(text), [(1, "missing.md")])
+
+    def test_comment_marker_inside_code_span_is_literal(self):
+        self.assertEqual(links.extract_links("`<!--` [x](missing.md)\n"), [(1, "missing.md")])
+
+    def test_fence_inside_comment_does_not_start_code_block(self):
+        text = "<!--\n```\n-->\n[x](missing.md)\n"
+        self.assertEqual(links.extract_links(text), [(4, "missing.md")])
+
+    def test_angle_bracket_destination_is_unescaped(self):
+        self.assertEqual(links.extract_links("[x](<file\\(1\\).md>)\n"), [(1, "file(1).md")])
+
+
 class EscapedLinkRunTests(LinksBase):
     def test_escaped_parens_to_existing_file_pass(self):
         self.assertPasses({"a.md": "[x](file\\(1\\).md)\n", "file(1).md": "x\n"})

@@ -173,6 +173,17 @@ class PolicyTests(unittest.TestCase):
             with self.subTest(expr=expr):
                 self.assert_rejected(GOOD + f"      - run: echo '{expr}'\n", "github.token")
 
+    def test_word_secrets_outside_expression_is_accepted(self):
+        # secrets の文脈は ${{ }} の中でだけ使える。ただの文字列は認証情報の参照ではない（4B-1-R2 Codex #6）
+        self.assertEqual(self.msgs(GOOD + "      - run: echo no secrets here\n"), [])
+
+    def test_dynamic_github_index_in_env_is_rejected(self):
+        text = GOOD + "        env:\n          T: ${{ github[format('to{0}', 'ken')] }}\n"
+        self.assert_rejected(text, "github.token")
+
+    def test_unclosed_expression_is_treated_as_expression(self):
+        self.assert_rejected(GOOD + "      - run: echo ${{ secrets.X\n", "secrets")
+
     def test_hash_without_space_is_not_a_comment_boundary_for_tabs(self):
         # YAML の空白はスペースとタブだけ。タブの後の # はコメント
         self.assertEqual(self.msgs(GOOD.replace("runs-on: ubuntu-24.04", "runs-on: ubuntu-24.04\t# c")), [])
