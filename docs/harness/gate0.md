@@ -132,8 +132,12 @@ GATE0_TOOLS_DIR=.gate0-tools python -B -m unittest discover -s tools/gate0/tests
 
 GitHub のランナーには、開発者の Git の設定（名前、メールアドレス、autocrlf、LFS のフィルタなど）がありません。ローカルでだけ合格するテストを作らないように、次のようにしています。
 
-- `tests/helpers.py` は、読み込まれた時点でテストのプロセスを Git の設定から切り離します。継承された `GIT_` で始まる環境変数を消し（`GIT_EXEC_PATH` を除く）、`GIT_CONFIG_NOSYSTEM=1` と、空のファイルを指す `GIT_CONFIG_GLOBAL` を設定します。実際の設定ファイルは読みも書きもしません。
-- 一時リポジトリ（`TempRepo`）には、専用の利用者（テスト用の noreply のアドレス）を設定します。コミットの作成者などは、テストごとに明示します。
+- `tests/helpers.py` は、読み込まれた時点でテストのプロセスを Git の設定から切り離します。
+  - 継承された `GIT_` で始まる環境変数（`GIT_EXEC_PATH` を除く）と `EMAIL` を消します。
+  - `GIT_CONFIG_NOSYSTEM=1` と、空のファイルを指す `GIT_CONFIG_GLOBAL` を設定します。
+  - `HOME`、`USERPROFILE`、`XDG_CONFIG_HOME` を空の一時フォルダにします。これで、利用者ごとの `~/.config/git/attributes` や `ignore` も読みません。
+  - 実際の設定ファイルは読みも書きもしません。変えるのは、テストのプロセスの環境変数だけです。
+- 一時リポジトリ（`TempRepo`）には、専用の利用者（テスト用の noreply のアドレス）を設定します。また `user.useConfigOnly` で、利用者を推測させません。コミットの作成者などは、テストごとに明示します。
 - ローカルで CI を再現するときも、同じように Git の設定、`HOME`、`USERPROFILE`、`XDG_CONFIG_HOME` を切り離して実行します。
 - 失敗の事例（2026-12-18）: merge コミットのテストで、一時リポジトリの `git merge` にコミッターの情報を渡していなかった。開発者の PC ではグローバルな設定の名前とメールアドレスが使われて合格した。GitHub のランナーでは「Committer identity unknown」（終了コード 128）で失敗した。
 

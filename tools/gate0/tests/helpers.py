@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import atexit
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -34,17 +35,25 @@ def _isolate_git_environment() -> None:
       GIT_EXEC_PATH だけは Git の動作に必要なので残す。
     - GIT_CONFIG_NOSYSTEM=1 でシステムの設定を、GIT_CONFIG_GLOBAL=空のファイルでグローバルな設定
       （~/.gitconfig と XDG の設定）を読まない。
+    - HOME、USERPROFILE、XDG_CONFIG_HOME を空の一時フォルダにする。設定ファイルとは別に読まれる
+      利用者ごとのファイル（~/.config/git/attributes、~/.config/git/ignore など）も読まない。
+    - EMAIL を消す（設定がないとき、Git が利用者のメールアドレスを推測する材料になる）。
     """
     for name in [n for n in os.environ if n.startswith("GIT_") and n != "GIT_EXEC_PATH"]:
         del os.environ[name]
+    os.environ.pop("EMAIL", None)
     root = os.environ.get("GATE0_TMP") or None
     if root:
         Path(root).mkdir(parents=True, exist_ok=True)
-    fd, empty = tempfile.mkstemp(prefix="gate0-gitconfig-", dir=root)
-    os.close(fd)
-    atexit.register(lambda: os.path.exists(empty) and os.remove(empty))
+    home = tempfile.mkdtemp(prefix="gate0-home-", dir=root)
+    atexit.register(shutil.rmtree, home, True)
+    empty = os.path.join(home, "gitconfig-empty")
+    open(empty, "wb").close()
     os.environ["GIT_CONFIG_NOSYSTEM"] = "1"
     os.environ["GIT_CONFIG_GLOBAL"] = empty
+    os.environ["HOME"] = home
+    os.environ["USERPROFILE"] = home
+    os.environ["XDG_CONFIG_HOME"] = os.path.join(home, ".config")
 
 
 _isolate_git_environment()
@@ -66,9 +75,10 @@ class TempRepo:
         # git config を何回も呼ぶ代わりに、設定ファイルに直接追記する（プロセスの起動を減らして速くする）
         # [user] はこの一時リポジトリ専用の利用者。merge など、commit() 以外でコミッターの情報が要る操作のため
         # （GitHub のランナーには利用者の設定がなく、ないと終了コード 128 になる）。commit() は環境変数で上書きする
+        # useConfigOnly: 設定がないときに、ホスト名などからメールアドレスを推測させない（どの環境でも同じ結果にする）
         with open(self.path / ".git" / "config", "a", encoding="utf-8") as fh:
             fh.write("[core]\n\tautocrlf = false\n[commit]\n\tgpgsign = false\n"
-                     f"[user]\n\tname = Example User\n\temail = {NOREPLY}\n")
+                     f"[user]\n\tname = Example User\n\temail = {NOREPLY}\n\tuseConfigOnly = true\n")
 
     def cleanup(self) -> None:
         self._tmp.cleanup()

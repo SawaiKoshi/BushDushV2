@@ -140,6 +140,12 @@ class HermeticGitTests(unittest.TestCase):
         leaked = [n for n in os.environ if n.startswith("GIT_")
                   and n not in ("GIT_EXEC_PATH", "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_GLOBAL")]
         self.assertEqual(leaked, [])
+        self.assertNotIn("EMAIL", os.environ)
+        # 利用者ごとのファイル（~/.config/git/attributes など）を探す場所も、空の一時フォルダ
+        home = os.environ["HOME"]
+        self.assertEqual(os.environ["USERPROFILE"], home)
+        self.assertTrue(os.environ["XDG_CONFIG_HOME"].startswith(home))
+        self.assertEqual(os.listdir(home), [os.path.basename(glob)])
 
     def test_temp_repo_sees_only_its_own_config(self):
         from helpers import TempRepo
@@ -164,6 +170,9 @@ class HermeticGitTests(unittest.TestCase):
         repo.git("checkout", "-q", "pr")
         repo.git("merge", "-q", "--no-ff", "-m", "merge", "main")
         self.assertEqual(len(repo.git("rev-list", "--parents", "-1", "HEAD").split()), 3)
+        # 推測したアドレスではなく、一時リポジトリ専用の利用者が使われたこと
+        from helpers import NOREPLY
+        self.assertEqual(repo.git("log", "-1", "--format=%ce"), NOREPLY)
 
 
 if __name__ == "__main__":
