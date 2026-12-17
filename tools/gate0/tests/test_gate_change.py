@@ -116,6 +116,15 @@ class RunTests(RepoTestCase):
         # 「-」の後に空白 5 文字以上はリストの中のコードブロック（4B-1-R3 Codex #4）
         self.assertEqual(gate_change.run(self.ctx(self.gate_head(), "-     品質ゲートの変更: あり\n")).status, Status.FAIL)
 
+    def test_declaration_inside_indented_fence_in_list_fails(self):
+        # リストの中の、字下げしたフェンスの中の宣言（4B-1-R4 Codex #4）
+        body = "- item\n\n    ```\n  品質ゲートの変更: あり\n    ```\n"
+        self.assertEqual(gate_change.run(self.ctx(self.gate_head(), body)).status, Status.FAIL)
+
+    def test_declaration_after_closed_fence_passes(self):
+        body = "```\nコード\n```\n品質ゲートの変更: あり\n"
+        self.assertEqual(gate_change.run(self.ctx(self.gate_head(), body)).status, Status.PASS)
+
     def test_bulleted_declaration_passes(self):
         self.assertEqual(gate_change.run(self.ctx(self.gate_head(), "- 品質ゲートの変更：あり\n")).status, Status.PASS)
 

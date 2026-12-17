@@ -37,8 +37,25 @@ def is_gate(path: str) -> bool:
 
 
 def has_declaration(body: str) -> bool:
-    """表示される行（HTML コメントとコードブロックの外）に宣言があるか。改行コードは CRLF も LF も同じに扱う。"""
-    return any(not in_fence and DECLARATION.fullmatch(line) for line, in_fence in _clean_lines(body))
+    """表示される行（HTML コメントとコードブロックの外）に宣言があるか。改行コードは CRLF も LF も同じに扱う。
+
+    リストの中のコードブロック（字下げしたフェンス）も除くため、字下げの深さにかかわらず、
+    ``` か ~~~ で始まる行をフェンスとして扱う（宣言を数えない方向に倒す。安全側）。
+    """
+    fence = None
+    for line, in_fence in _clean_lines(body):
+        stripped = line.strip()
+        if stripped[:3] in ("```", "~~~"):
+            ch = stripped[0]
+            run = len(stripped) - len(stripped.lstrip(ch))
+            if fence is None:
+                fence = (ch, run)
+            elif ch == fence[0] and run >= fence[1] and stripped.strip(ch) == "":
+                fence = None
+            continue
+        if fence is None and not in_fence and DECLARATION.fullmatch(line):
+            return True
+    return False
 
 
 def is_doc(path: str) -> bool:

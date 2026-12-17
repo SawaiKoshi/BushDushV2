@@ -7,15 +7,20 @@
 2. CI の安全性の方針（AGENTS.md と ADR-0008）を、構造を読んで確かめる。
    - YAML の表記を、次の「制限された書き方」に限る。解釈できない表記は、それだけで不合格にする
      （引用符つきのキー、フロー形式の対応表、アンカーと別名、タグ、エスケープを含む二重引用符、
-     複数行にまたがる値など）。こうすることで、表記を変えて検査をすり抜ける道をふさぐ。
+     複数行にまたがる値（1 行の値の後の、より深い字下げの行）、単独の CR などの改行と制御文字）。
+     こうすることで、表記を変えて検査をすり抜ける道をふさぐ。キーは小文字にそろえて比べる。
      例外として、`{}` と、英数字だけを並べた `[a, b]` は使える。
    - トリガーは許可リスト（pull_request、push、workflow_dispatch、schedule、merge_group）に限る。
      pull_request_target、workflow_run、issue_comment などは使わない。
    - 外部の Action と再利用ワークフローは、完全なコミット SHA（40 文字）で固定する。
+     ローカルの Action（./）は、中身を検査できないので使わない。コンテナのイメージは sha256 で固定する。
    - runs-on は GitHub ホストランナーのラベル（ubuntu-*、windows-*、macos-*）だけにする。
      セルフホストランナー、式、グループの指定は使わない。
    - ワークフローの最上位で permissions を宣言する。write と write-all は使わない。
-   - secrets と github.token を参照しない（CI に認証情報を渡さない。secrets: inherit も含む）。
+   - 式（${{ }} の中と、if の値）の中で secrets と github.token を参照しない。github は
+     github.<名前>（token 以外）の形だけを許す（許可リスト）。キーとしての secrets（secrets: inherit）も使わない。
+     限界: 外部の Action は、参照を書かなくてもトークンを受け取れる（多くの Action は入力の既定値が
+     github.token）。トークンでできることを決めるのは permissions なので、read と none に限っている。
 """
 from __future__ import annotations
 
@@ -71,7 +76,7 @@ class Unparsable(Exception):
 def workflow_files(ctx: Context) -> list[str]:
     return [
         p for p in ctx.tree_files()
-        if p.startswith(WORKFLOW_DIR) and p.endswith((".yml", ".yaml")) and "/" not in p[len(WORKFLOW_DIR):]
+        if p.startswith(WORKFLOW_DIR) and p.lower().endswith((".yml", ".yaml")) and "/" not in p[len(WORKFLOW_DIR):]
     ]
 
 
@@ -144,11 +149,11 @@ def parse(text: str) -> list[Entry]:
         indent = len(raw) - len(stripped)
         # 1 行の値の後に、それより深い字下げの行が続くと、YAML では値の続き（複数行のプレーンスカラー）になる。
         # 「- 」で始まる行も続きになりうるので、要素と誤認しないように拒否する
+        if stripped.startswith("#"):
+            continue  # コメント行は値の続きにならない。直前の値の状態は保つ（次の行で判定する）
         if scalar_indent is not None and indent > scalar_indent:
             raise Unparsable(no, "値の後に、より深い字下げの行がある（複数行にまたがる値は使えない）")
         scalar_indent = None
-        if stripped.startswith("#"):
-            continue
         content = stripped.rstrip()
         is_item = content == "-" or content.startswith("- ")
         if is_item:
@@ -238,6 +243,8 @@ def expressions(text: str) -> list[str]:
 def credential_refs(expr: str) -> list[str]:
     """式（文字列リテラルを除いたもの）の中の、認証情報に届きうる参照。"""
     found = []
+    # 「env . SECRETS」のような、空白をはさんだプロパティの参照を、「env.SECRETS」にそろえる
+    expr = re.sub(r"\s*\.\s*", ".", expr)
     if SECRETS_REF.search(expr):
         found.append("secrets")
     for m in GITHUB_REF.finditer(expr):
@@ -269,11 +276,13 @@ def policy_findings(path: str, text: str) -> list[Finding]:
         # secrets と github の文脈は式の中でだけ使える。式は ${{ }} の中と、if の値（${{ }} を省略できる）。
         # 通常の文字列（例: echo no secrets）は対象外。式の外では、キーとしての secrets（secrets: inherit など）だけを見る
         value = e.value or ""
-        if e.key == "if" and "${{" not in value:
-            value = "${{ " + value + " }}"
-        refs = [r for x in expressions(value) for r in credential_refs(x)]
+        exprs = expressions(value)
+        if e.key == "if":
+            # if の値は、${{ }} がなくても全体が式。値の中（文字列の中を含む）に ${{ があっても、全体も式として調べる
+            exprs += expressions("${{ " + value + " }}")
+        refs = [r for x in exprs for r in credential_refs(x)]
         if e.key == "secrets" or refs:
-            add(f"認証情報に届く参照がある: {', '.join(sorted(set(refs)) or ['secrets'])}（Gate 0 では CI に認証情報を渡さない）", e.line)
+            add(f"認証情報に届く参照がある: {', '.join(sorted(set(refs)) or ['secrets'])}（Gate 0 では式の中で認証情報を参照しない）", e.line)
         if any("pull_request_target" in t or "workflow_run" in t for t in texts):
             add("pull_request_target か workflow_run を使っている（書き込み権限や秘密情報のある状態で PR のコードを動かす危険がある）", e.line)
         # トリガー

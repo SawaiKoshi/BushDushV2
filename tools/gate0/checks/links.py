@@ -99,10 +99,11 @@ def _has_opening_bracket(line: str, close: int) -> bool:
     return False
 
 
-def _blank_code_and_comments(line: str, in_comment: bool) -> tuple[str, bool]:
+def _blank_code_and_comments(line: str, in_comment: bool, later: str = "") -> tuple[str, bool]:
     """インラインコードと HTML コメントを空白にする。行の前から順に、先に始まったほうを優先する。
 
     コメントの中のバッククォートは文字、インラインコードの中の <!-- も文字として扱う（CommonMark と同じ）。
+    later は、同じ段落のこの行より後の行（行の途中で始まるコメントが、後の行で閉じるかを調べるため）。
     """
     out: list[str] = []
     i = 0
@@ -117,11 +118,11 @@ def _blank_code_and_comments(line: str, in_comment: bool) -> tuple[str, bool]:
             i = end + 3
             in_comment = False
             continue
-        if line.startswith("<!--", i):
+        if line.startswith("<!--", i) and not _is_escaped(line, i):
             # 行頭（字下げ 3 文字まで）で始まるコメントは、行をまたいでよい（HTML ブロック）。
-            # 行の途中で始まるコメントは、同じ行で閉じるときだけコメントにする（閉じなければ文字）
+            # 行の途中で始まるコメントは、同じ段落の中で閉じるときだけコメントにする（閉じなければ文字）
             at_block_start = i <= 3 and line[:i].strip(" ") == ""
-            if at_block_start or line.find("-->", i + 4) >= 0:
+            if at_block_start or line.find("-->", i + 4) >= 0 or "-->" in later:
                 in_comment = True
                 continue
             out.append(line[i])
@@ -166,7 +167,8 @@ def extract_links(text: str) -> list[tuple[int, str]]:
     result: list[tuple[int, str]] = []
     fence: tuple[str, int] | None = None
     in_comment = False
-    for no, line in enumerate(text.replace("\r\n", "\n").replace("\r", "\n").split("\n"), start=1):
+    all_lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    for no, line in enumerate(all_lines, start=1):
         stripped = line.lstrip(" ")
         indent = len(line) - len(stripped)
         if not in_comment and indent <= 3 and stripped[:3] in ("```", "~~~"):
@@ -181,7 +183,12 @@ def extract_links(text: str) -> list[tuple[int, str]]:
                 continue
         if fence is not None:
             continue
-        code_free, in_comment = _blank_code_and_comments(line, in_comment)
+        later_lines = []
+        for nxt in all_lines[no:]:
+            if not nxt.strip():
+                break  # 段落は空行で終わる
+            later_lines.append(nxt)
+        code_free, in_comment = _blank_code_and_comments(line, in_comment, "\n".join(later_lines))
         pos = 0
         while True:
             at = code_free.find("](", pos)

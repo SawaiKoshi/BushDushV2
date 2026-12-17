@@ -263,6 +263,18 @@ class UnitTests(unittest.TestCase):
         text = "<!-- start\n[x](missing.md)\n-->\n[y](y.md)\n"
         self.assertEqual(links.extract_links(text), [(4, "y.md")])
 
+    # ---- 4B-1-R4 ----
+    def test_inline_comment_closed_on_later_line_of_same_paragraph(self):
+        text = "text <!--\n[x](missing.md)\n-->\n[y](y.md)\n"
+        self.assertEqual(links.extract_links(text), [(4, "y.md")])
+
+    def test_inline_comment_not_closed_before_blank_line_is_literal(self):
+        text = "text <!--\n[x](missing.md)\n\n-->\n"
+        self.assertEqual(links.extract_links(text), [(2, "missing.md")])
+
+    def test_escaped_comment_start_is_literal(self):
+        self.assertEqual(links.extract_links("\\<!-- [x](missing.md) -->\n"), [(1, "missing.md")])
+
     def test_angle_bracket_destination_is_unescaped(self):
         self.assertEqual(links.extract_links("[x](<file\\(1\\).md>)\n"), [(1, "file(1).md")])
 

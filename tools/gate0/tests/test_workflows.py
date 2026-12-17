@@ -201,6 +201,30 @@ class PolicyTests(unittest.TestCase):
                        "          D: https://github.com/${{ github.repository }}.git\n")
         self.assertEqual(self.msgs(text), [])
 
+    # ---- 4 回目のレビューの指摘（4B-1-R4） ----
+    def test_implicit_if_with_expression_marker_inside_string_is_checked(self):
+        cond = "startsWith(github.token, 'x') || contains('${{', 'x')"
+        self.assert_rejected(GOOD + f"      - run: echo x\n        if: {cond}\n", "認証情報")
+
+    def test_deeper_comment_after_value_is_accepted(self):
+        self.assertEqual(self.msgs(GOOD.replace("name: ok\n", "name: ok\n  # comment\n")), [])
+
+    def test_deeper_comment_then_deeper_line_is_still_rejected(self):
+        text = GOOD + "        env:\n          A: x\n            # c\n            - b\n"
+        self.assert_rejected(text, "より深い字下げ")
+
+    def test_spaced_property_access_is_not_a_context(self):
+        text = GOOD + "        env:\n          A: ${{ env. SECRETS }}\n          B: ${{ vars . github }}\n"
+        self.assertEqual(self.msgs(text), [])
+
+    def test_uppercase_extension_is_a_workflow(self):
+        repo_files = [".github/workflows/x.YML", ".github/workflows/y.Yaml", ".github/workflows/z.txt"]
+
+        class FakeCtx:
+            def tree_files(self):
+                return repo_files
+        self.assertEqual(workflows.workflow_files(FakeCtx()), repo_files[:2])
+
     def test_unpinned_container_images_are_rejected(self):
         digest = "node@sha256:" + "0" * 64
         self.assert_rejected(GOOD.replace("    runs-on: ubuntu-24.04", "    runs-on: ubuntu-24.04\n    container: node:latest"), "イメージ")
