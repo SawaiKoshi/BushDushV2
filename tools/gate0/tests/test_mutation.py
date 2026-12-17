@@ -24,26 +24,25 @@ from lib import CheckResult, Finding
 TARGETS = {module.split(".", 1)[1]: f"test_{module.split('.', 1)[1]}" for _, module in gate0.CHECKS}
 
 
-def run_suite(test_module: str):
+def run_suite(test_module: str, failfast: bool = True):
+    """テストを実行する。変異の検出が目的なので、最初の失敗で止める（速くするため）。"""
     suite = unittest.defaultTestLoader.loadTestsFromName(test_module)
-    result = unittest.TextTestRunner(stream=io.StringIO(), verbosity=0).run(suite)
-    return result
+    return unittest.TextTestRunner(stream=io.StringIO(), verbosity=0, failfast=failfast).run(suite)
 
 
 class MutationTests(unittest.TestCase):
+    """差し替える前のテストが合格することは、通常のテストの実行で確かめる（ここでは繰り返さない）。"""
+
     def check_mutant(self, name: str, stub_result: CheckResult, label: str):
         module = importlib.import_module(f"checks.{name}")
-        baseline = run_suite(TARGETS[name])
-        executed = baseline.testsRun - len(baseline.skipped)
-        if executed == 0:
-            if os.environ.get("GATE0_REQUIRE_TOOLS") == "1":
-                self.fail(f"{name}: テストが 1 件も実行されなかった")
-            self.skipTest(f"{name}: テストがすべて飛ばされた（外部ツールがない）")
-        self.assertTrue(baseline.wasSuccessful(), f"{name}: 差し替える前のテストが失敗している")
         with mock.patch.object(module, "run", lambda ctx: stub_result):
             mutated = run_suite(TARGETS[name])
-        broken = len(mutated.failures) + len(mutated.errors)
-        self.assertGreater(broken, 0, f"{name}: run を「{label}」にしても、テストが失敗しない")
+        if mutated.failures or mutated.errors:
+            return
+        executed = mutated.testsRun - len(mutated.skipped)
+        if executed == 0 and os.environ.get("GATE0_REQUIRE_TOOLS") != "1":
+            self.skipTest(f"{name}: テストがすべて飛ばされた（外部ツールがない）")
+        self.fail(f"{name}: run を「{label}」にしても、テストが失敗しない（実行 {executed} 件）")
 
     def test_always_pass_is_detected(self):
         for name in TARGETS:

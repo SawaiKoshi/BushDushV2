@@ -30,8 +30,9 @@ class TempRepo:
         self._tmp = tempfile.TemporaryDirectory(dir=root)
         self.path = Path(self._tmp.name)
         self.git("init", "-q", "-b", "main")
-        self.git("config", "core.autocrlf", "false")
-        self.git("config", "commit.gpgsign", "false")
+        # git config を 2 回呼ぶ代わりに、設定ファイルに直接追記する（プロセスの起動を減らして速くする）
+        with open(self.path / ".git" / "config", "a", encoding="utf-8") as fh:
+            fh.write("[core]\n\tautocrlf = false\n[commit]\n\tgpgsign = false\n")
 
     def cleanup(self) -> None:
         self._tmp.cleanup()

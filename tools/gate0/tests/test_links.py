@@ -1,21 +1,45 @@
 """G0-9 links のテスト。異常系はすべて run(ctx) を通して FAIL になることを確かめる。"""
 from __future__ import annotations
 
+import subprocess
 import unittest
+import uuid
 from pathlib import Path
 
-from helpers import RepoTestCase
+from helpers import NOREPLY, TempRepo
 from lib import Context, Status
 from checks import links
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
-class LinksBase(RepoTestCase):
+def commit_files(repo: TempRepo, files: dict) -> str:
+    """git fast-import で、作業ツリーを使わずに、files だけを含む（親のない）コミットを作り、SHA を返す。"""
+    ref = "refs/tests/" + uuid.uuid4().hex
+    marks = repo.path / ".git" / ("marks-" + uuid.uuid4().hex)
+    msg = b"test"
+    out = [("commit %s\nmark :1\ncommitter Example User <%s> 1767225600 +0000\n" % (ref, NOREPLY)).encode(),
+           b"data %d\n" % len(msg), msg, b"\n"]
+    for path in sorted(files):
+        data = files[path].encode("utf-8") if isinstance(files[path], str) else files[path]
+        out += [("M 100644 inline %s\ndata %d\n" % (path, len(data))).encode("utf-8"), data, b"\n"]
+    subprocess.run(["git", "-C", str(repo.path), "fast-import", "--quiet", "--export-marks=" + str(marks)],
+                   input=b"".join(out), check=True, capture_output=True)
+    sha = marks.read_text().split()[1]
+    marks.unlink()
+    return sha
+
+
+class LinksBase(unittest.TestCase):
+    """リポジトリはクラスで 1 つだけ作る。各テストは、親のない独立したコミットを作って検査する（状態を共有しない）。"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.repo = TempRepo()
+        cls.addClassCleanup(cls.repo.cleanup)
+
     def run_links(self, files: dict[str, str | bytes]):
-        for p, c in files.items():
-            self.repo.write(p, c)
-        sha = self.repo.commit("links")
+        sha = commit_files(self.repo, files)
         return links.run(self.repo.context(None, sha))
 
     def assertPasses(self, files):
@@ -29,7 +53,13 @@ class LinksBase(RepoTestCase):
         return res
 
 
-class RealMainTests(unittest.TestCase):
+class SyncWithRepoTests(unittest.TestCase):
+    """実際のリポジトリの .md が合格する（補助）。REPO_ROOT が Git の作業ツリーのときだけ。"""
+
+    def setUp(self):
+        if not (REPO_ROOT / ".git").exists():
+            self.skipTest("REPO_ROOT が Git の作業ツリーではない（CI の git archive の展開先など）")
+
     def test_real_head_passes(self):
         res = links.run(Context(repo=REPO_ROOT, head="HEAD"))
         self.assertEqual(res.status, Status.PASS, [(f.path, f.line, f.message) for f in res.findings])

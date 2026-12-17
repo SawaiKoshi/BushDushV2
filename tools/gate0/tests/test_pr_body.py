@@ -5,11 +5,12 @@ import time
 import unittest
 from pathlib import Path
 
-from helpers import RepoTestCase, pr_event
+from helpers import TempRepo, pr_event
 from lib import Context, Status
 from checks import pr_body
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
+TEMPLATE_FIXTURE = Path(__file__).resolve().parent / "fixtures" / "pr_template.md"
 
 # テンプレートの見出し（モジュールの定数とは別に、テスト側にも書いておく）
 TITLES = [
@@ -49,13 +50,17 @@ def build(overrides: dict[int, str] | None = None, skip: set[int] | None = None,
     return "".join(parts[n] for n in seq if n in parts)
 
 
-class PrBodyBase(RepoTestCase):
-    def setUp(self):
-        super().setUp()
-        self.repo.write("docs/adr/0005-owner-approval-and-diff-learning.md", "x")
-        self.repo.write("docs/adr/README.md", "x")
-        self.repo.write("docs/adr/template.md", "x")
-        self.sha = self.repo.commit("base")
+class PrBodyBase(unittest.TestCase):
+    """head のツリー（ADR の存在確認用）は、クラスで 1 回だけ作る。テストは読み取りだけで、状態を変えない。"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.repo = TempRepo()
+        cls.addClassCleanup(cls.repo.cleanup)
+        cls.repo.write("docs/adr/0005-sample-decision.md", "x")
+        cls.repo.write("docs/adr/README.md", "x")
+        cls.repo.write("docs/adr/template.md", "x")
+        cls.sha = cls.repo.commit("base")
 
     def run_body(self, body, mode="local"):
         ctx = self.repo.context(None, self.sha, event=pr_event(body), mode=mode)
@@ -73,18 +78,64 @@ class PrBodyBase(RepoTestCase):
         self.assertEqual(res.status, Status.PASS, [f.message for f in res.findings])
 
 
-class SyncTests(unittest.TestCase):
-    def test_constants_match_template(self):
-        ctx = Context(repo=REPO_ROOT, head="HEAD")
-        text = ctx.read_blob(".github/pull_request_template.md").decode("utf-8")
-        found = [l[3:].strip() for l in text.split("\n") if l.startswith("## ") and l[3:4].isdigit()]
-        self.assertEqual(found, [f"{n}. {t}" for n, t in enumerate(TITLES, start=1)])
+def numbered_headings(text: str) -> list[str]:
+    return [l[3:].strip() for l in text.replace("\r\n", "\n").split("\n")
+            if l.startswith("## ") and l[3:4].isdigit()]
+
+
+class FixtureTemplateTests(PrBodyBase):
+    """合成のテンプレート（fixtures/pr_template.md）を使う。リポジトリの実物には依存しない。"""
+
+    def fixture_text(self) -> str:
+        return TEMPLATE_FIXTURE.read_bytes().decode("utf-8")
+
+    def test_constants_match_fixture_template(self):
+        self.assertEqual(numbered_headings(self.fixture_text()),
+                         [f"{n}. {t}" for n, t in enumerate(TITLES, start=1)])
         self.assertEqual(list(pr_body.SECTIONS), TITLES)
 
     def test_unfilled_template_fails(self):
-        ctx = Context(repo=REPO_ROOT, head="HEAD")
-        text = ctx.read_blob(".github/pull_request_template.md").decode("utf-8")
-        res = pr_body.run(Context(repo=REPO_ROOT, head="HEAD", event=pr_event(text)))
+        res = self.run_body(self.fixture_text())
+        self.assertEqual(res.status, Status.FAIL)
+        self.assertIn("本文がない", "\n".join(f.message for f in res.findings))
+
+    def test_filled_template_passes(self):
+        # テンプレートの各見出しの直後に本文を足し（## 3. には小見出しの下に足す）、合格することを確かめる
+        lines = []
+        for line in self.fixture_text().split("\n"):
+            lines.append(line)
+            if line.startswith("## ") and line[3:4].isdigit() and not line.startswith("## 3."):
+                lines.append("\n内容あり")
+            if line.startswith("### "):
+                lines.append("\nなし")
+        body = "\n".join(lines).replace("## 8. 関連する ADR・Issue・タスク契約\n\n内容あり",
+                                        "## 8. 関連する ADR・Issue・タスク契約\n\nなし")
+        self.assertPasses(body)
+
+
+class SyncWithRepoTests(unittest.TestCase):
+    """実際のリポジトリとの同期（補助）。Git の作業ツリーで、テンプレートがあるときだけ。"""
+
+    def setUp(self):
+        if not (REPO_ROOT / ".git").exists():
+            self.skipTest("REPO_ROOT が Git の作業ツリーではない（CI の git archive の展開先など）")
+        if not (REPO_ROOT / ".github" / "pull_request_template.md").is_file():
+            self.skipTest("REPO_ROOT に .github/pull_request_template.md がない")
+
+    def real_text(self) -> str:
+        return (REPO_ROOT / ".github" / "pull_request_template.md").read_bytes().decode("utf-8")
+
+    def test_constants_match_real_template(self):
+        self.assertEqual(numbered_headings(self.real_text()),
+                         [f"{n}. {t}" for n, t in enumerate(TITLES, start=1)])
+        self.assertEqual(list(pr_body.SECTIONS), TITLES)
+
+    def test_real_template_has_same_headings_as_fixture(self):
+        fixture = TEMPLATE_FIXTURE.read_bytes().decode("utf-8")
+        self.assertEqual(numbered_headings(self.real_text()), numbered_headings(fixture))
+
+    def test_unfilled_real_template_fails(self):
+        res = pr_body.run(Context(repo=REPO_ROOT, head="HEAD", event=pr_event(self.real_text())))
         self.assertEqual(res.status, Status.FAIL)
 
 
@@ -96,7 +147,7 @@ class NormalTests(PrBodyBase):
         self.assertPasses(build().replace("\n", "\r\n"))
 
     def test_adr_references_exist(self):
-        self.assertPasses(build({8: "ADR-0005（`docs/adr/0005-owner-approval-and-diff-learning.md`）, #12\n"}))
+        self.assertPasses(build({8: "ADR-0005（`docs/adr/0005-sample-decision.md`）, #12\n"}))
 
     def test_adr_id_only(self):
         self.assertPasses(build({8: "ADR-0005\n"}))
