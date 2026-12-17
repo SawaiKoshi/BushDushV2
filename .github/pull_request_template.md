@@ -54,3 +54,6 @@ PR テンプレート（BushDush ver.2）
 - [ ] コミットの作成者とコミッターのメールアドレスが、GitHub の noreply アドレスになっている
 - [ ] テスト、評価基準、閾値、CI 設定、保護ルールを、この変更を合格させるために書き換えていない
 - [ ] main への merge はオーナーが行う
+
+<!-- 品質ゲート（.github/、tools/gate0/、.gitattributes、.claude/settings.json など。docs/harness/gate0.md）を変えるときは、次の行を「あり」に書き換える。「あり」の PR は、文書以外の変更と混ぜない。オーナーの承認と独立レビューが必要（G0-10）。 -->
+品質ゲートの変更: なし

@@ -1,0 +1,87 @@
+# Gate 0: PR ごとに静的検査を実行する（docs/harness/gate0.md）。
+#
+# 安全のための方針:
+# - pull_request で起動する（pull_request_target は使わない）。
+# - GITHUB_TOKEN に権限を与えない（permissions: {}）。公開リポジトリなので、認証なしで取得できる。
+# - 外部の Action を使わない。外部ツールは tools/gate0/tools.lock.json で、バージョンと SHA-256 を固定する。
+# - secrets を使わない。PR 本文はシェルに展開せず、Python がイベントの JSON から読む。
+# - 検査のプログラムは base（main の側）から取り出して実行する。PR の側で検査を書き換えても、
+#   その PR 自身の検査には効かない。PR の側の検査は、自己テストだけを実行する。
+name: gate0
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+
+permissions: {}
+
+concurrency:
+  group: gate0-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  gate0:
+    name: gate0
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      REPO_URL: https://github.com/${{ github.repository }}.git
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONIOENCODING: utf-8
+    steps:
+      - name: base と head を取得する（認証なし）
+        run: |
+          set -euo pipefail
+          git init -q repo
+          git -C repo remote add origin "$REPO_URL"
+          git -C repo fetch -q --no-tags origin "$BASE_SHA" "$HEAD_SHA"
+          git -C repo cat-file -e "$BASE_SHA^{commit}"
+          git -C repo cat-file -e "$HEAD_SHA^{commit}"
+          git -C repo -c advice.detachedHead=false checkout -q --detach "$HEAD_SHA"
+          git -C repo log -1 --format='head: %H'
+
+      - name: 信頼できる側（base）の Gate 0 を取り出す
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/trusted"
+          if git -C repo cat-file -e "$BASE_SHA:tools/gate0/gate0.py" 2>/dev/null; then
+            git -C repo archive "$BASE_SHA" tools/gate0 | tar -x -C "$RUNNER_TEMP/trusted"
+            echo "trusted source: base $BASE_SHA"
+          else
+            git -C repo archive "$HEAD_SHA" tools/gate0 | tar -x -C "$RUNNER_TEMP/trusted"
+            echo "::warning::base に Gate 0 がないので、PR の側の Gate 0 を使う（最初の導入の PR だけ）"
+          fi
+
+      - name: 外部ツールを取得する（バージョンと SHA-256 を固定）
+        run: python3 "$RUNNER_TEMP/trusted/tools/gate0/fetch_tools.py" --dest "$RUNNER_TEMP/gate0-tools"
+
+      - name: Gate 0 の検査（base の側のプログラム）
+        run: >-
+          python3 "$RUNNER_TEMP/trusted/tools/gate0/gate0.py"
+          --mode ci --repo repo --base "$BASE_SHA" --head "$HEAD_SHA"
+          --event "$GITHUB_EVENT_PATH" --tools-dir "$RUNNER_TEMP/gate0-tools"
+          --json "$RUNNER_TEMP/gate0-result.json"
+
+      - name: G0-8 自己テスト（base の側）
+        if: ${{ !cancelled() }}
+        env:
+          GATE0_TOOLS_DIR: ${{ runner.temp }}/gate0-tools
+          GATE0_REQUIRE_TOOLS: "1"
+          GATE0_TMP: ${{ runner.temp }}/gate0-tmp-trusted
+        run: python3 -m unittest discover -s "$RUNNER_TEMP/trusted/tools/gate0/tests"
+
+      - name: G0-8 自己テスト（PR の側）
+        if: ${{ !cancelled() }}
+        env:
+          GATE0_TOOLS_DIR: ${{ runner.temp }}/gate0-tools
+          GATE0_REQUIRE_TOOLS: "1"
+          GATE0_TMP: ${{ runner.temp }}/gate0-tmp-pr
+        run: |
+          set -euo pipefail
+          if [ -d repo/tools/gate0/tests ]; then
+            python3 -m unittest discover -s repo/tools/gate0/tests
+          else
+            echo "PR の側に Gate 0 の自己テストがない"
+          fi

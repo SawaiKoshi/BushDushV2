@@ -23,8 +23,3 @@ sysinfo.txt
 
 # Claude Code のローカル専用設定
 .claude/settings.local.json
-
-# Gate 0 のローカル実行で使う一時フォルダと、取得したツール
-.gate0-tmp/
-.gate0-tools/
-__pycache__/

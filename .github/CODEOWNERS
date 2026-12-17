@@ -1,0 +1,7 @@
+# 品質ゲート（評価基準、CI、保護の設定）の担当はオーナー。
+# Rulesets で「コードオーナーのレビュー」を必須にするまでは、レビューを自動で依頼するだけで、強制力はない。
+# 現在は PR の作成者もオーナーの認証なので、自分の PR は承認できない（docs/harness/gate0.md）。
+/.github/                @SawaiKoshi
+/tools/gate0/            @SawaiKoshi
+/.gitattributes          @SawaiKoshi
+/.claude/settings.json   @SawaiKoshi

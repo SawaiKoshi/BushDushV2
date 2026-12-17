@@ -1,0 +1,9 @@
+# Gate 0 が gitleaks に渡す設定（信頼できる側の設定）。
+# - gitleaks の既定のルールをそのまま使う。
+# - 検査するリポジトリの .gitleaks.toml と .gitleaksignore は使わない（PR の側で検査を弱められないようにするため）。
+#   Gate 0 は --config でこのファイルを、--gitleaks-ignore-path で空のフォルダを指定する。
+# - 許可リスト（allowlist）を追加するときは、品質ゲートの変更（G0-10）として、単独の PR で行う。
+title = "BushDush Gate 0"
+
+[extend]
+useDefault = true
