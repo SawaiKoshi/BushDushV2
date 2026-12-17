@@ -134,6 +134,14 @@ class SyncWithRepoTests(unittest.TestCase):
         fixture = TEMPLATE_FIXTURE.read_bytes().decode("utf-8").replace("\r\n", "\n")
         self.assertEqual(numbered_headings(self.real_text()), numbered_headings(fixture))
 
+    def test_real_template_declaration_is_counted_by_g0_10(self):
+        # G0-10 の宣言の規則（目印より前、新しい段落）を、実際のテンプレートが満たすこと
+        from checks import gate_change
+        text = self.real_text()
+        self.assertIn("品質ゲートの変更: なし", text)
+        self.assertFalse(gate_change.has_declaration(text))
+        self.assertTrue(gate_change.has_declaration(text.replace("品質ゲートの変更: なし", "品質ゲートの変更: あり")))
+
     def test_unfilled_real_template_fails(self):
         res = pr_body.run(Context(repo=REPO_ROOT, head="HEAD", event=pr_event(self.real_text())))
         self.assertEqual(res.status, Status.FAIL)

@@ -29,8 +29,10 @@ GATE_NAMES = {".gitattributes"}
 # 字下げは 3 文字まで（4 文字以上やタブは Markdown のコードブロックになり、宣言として表示されない）
 # 箇条書きの記号の後の空白は 1〜4 文字（5 文字以上はリストの中のコードブロックになる）
 DECLARATION = re.compile(r"[ ]{0,3}(?:[-*][ ]{1,4})?品質ゲートの変更[ \t]*[:：][ \t]*あり[ \t]*")
-# 宣言を表示されない場所に隠せる仕組みの目印（フェンス、参照の定義、内容を表示しない・整形しない HTML ブロック）
-HIDING_MARKERS = re.compile(r"```|~~~|\]:|<(?:pre|script|style|textarea)(?![a-z0-9-])", re.IGNORECASE)
+# 宣言を表示されない場所に隠せる仕組みの目印: フェンス、参照の定義、HTML（コメント <!-- 以外のタグ・<? ・<! の始まり）
+HIDING_MARKERS = re.compile(r"```|~~~|\]:|<(?:[A-Za-z/?]|!(?!--))")
+# 行全体が 1 つの HTML コメント（宣言の直前に置いてよい）
+COMMENT_LINE = re.compile(r"[ ]{0,3}<!--(?:(?!-->).)*-->[ \t]*")
 MAX_BODY = 65536  # GitHub の PR 本文の上限（文字）
 
 
@@ -41,19 +43,27 @@ def is_gate(path: str) -> bool:
 def has_declaration(body: str) -> bool:
     """表示される行（HTML コメントとコードブロックの外）に宣言があるか。改行コードは CRLF も LF も同じに扱う。
 
-    Markdown のコードブロック・参照の定義・HTML ブロックの解釈は複雑で、正確にまねると、宣言を表示されない場所に
-    隠す余地が残る（独立レビューで何度も見つかった）。そのため、宣言は「隠す仕組みが現れるより前」の行に
-    あるときだけ数える（不合格の方向に倒す）。元の本文（HTML コメントやコードの中も含む）で、次のどれかを
-    含む最初の行より後の宣言は数えない: ``` 、~~~ 、]: （参照の定義）、<pre <script <style <textarea 。
-    それより前の行では、HTML コメントの中の宣言を数えないために _clean_lines の結果を使う。
-    PR テンプレートでは、宣言は最後の「確認事項」にあり、その前にこれらはない。
+    Markdown の解釈を正確にまねるのは難しく、まねると宣言を表示されない場所に隠す余地が残る（独立レビューで
+    何度も見つかった）。そのため、次の 2 つを満たす宣言だけを数え、それ以外は不合格の方向に倒す。
+    1. 隠す仕組みの目印（HIDING_MARKERS: ``` 、~~~ 、]: 、コメント以外の HTML）を含む最初の行より前にある。
+       コメントやコードの中の行も目印として数える。
+    2. 新しい段落として始まる: 直前の行が空行か本文の先頭。間に、行全体が 1 つの HTML コメントの行を挟んでよい。
+       これで、前の行から続くリンクのタイトル・画像の代替文字列・参照の定義のラベルの中に宣言を置けない。
+    HTML コメントの中の宣言を数えないために、_clean_lines の結果も使う。
+    隠す余地を減らすための規則で、完全ではない。宣言は人のレビューでも確かめる。
+    PR テンプレートでは、宣言は最後の「確認事項」にあり、空行とコメントの行の後にあって、その前に目印はない。
     """
     raw = body.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    block_start = True  # 次の行が新しい段落として始まれるか
     for raw_line, (line, in_fence) in zip(raw, _clean_lines(body)):
         if HIDING_MARKERS.search(raw_line):
             return False
-        if not in_fence and DECLARATION.fullmatch(line):
+        if block_start and not in_fence and DECLARATION.fullmatch(line):
             return True
+        if raw_line.strip(" \t") == "":
+            block_start = True
+        elif not (block_start and COMMENT_LINE.fullmatch(raw_line)):
+            block_start = False
     return False
 
 

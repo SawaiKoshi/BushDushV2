@@ -189,9 +189,29 @@ class RunTests(RepoTestCase):
             with self.subTest(body=body):
                 self.assertEqual(gate_change.run(self.ctx(self.gate_head(), body)).status, Status.FAIL)
 
-    def test_markers_after_declaration_and_similar_tags_pass(self):
-        for body in ("品質ゲートの変更: あり\n\n```\ncode\n```\n[x]: /u\n<pre>\n",
-                     "<preview>\n<details>\n- [ ] 確認\n品質ゲートの変更: あり\n"):
+    def test_final5_hidden_declarations_fail(self):
+        # 最終確認 5 回目 Claude #1〜#3: 前の行から続く要素の中、HTML ブロックの中の宣言
+        for body in ("[\n品質ゲートの変更: あり\n]: /u\n",                  # #1 参照の定義のラベル
+                     '[a](/u "\n品質ゲートの変更: あり\n")\n',             # #2 リンクのタイトル
+                     "![\n品質ゲートの変更: あり\n](x.png)\n",             # #2 画像の代替文字列
+                     'x <span title="\n品質ゲートの変更: あり\n">\n',      # #2 属性の値
+                     "<?\n\n品質ゲートの変更: あり\n\n?>\n",               # #3 処理命令
+                     "<!X\n\n品質ゲートの変更: あり\n\n>\n",
+                     "<![CDATA[\n\n品質ゲートの変更: あり\n\n]]>\n",
+                     '<div title="\n\n品質ゲートの変更: あり\n\n">\n',
+                     "</x title=\"\n\n品質ゲートの変更: あり\n",
+                     "<details>\n\n品質ゲートの変更: あり\n",              # タグはすべて目印（安全側）
+                     "- [ ] 確認\n品質ゲートの変更: あり\n",                # 直前の行が空行でない
+                     "x\n<!-- c -->\n品質ゲートの変更: あり\n",             # コメントの行の前が空行でない
+                     "<!-- <b> -->\n品質ゲートの変更: あり\n"):            # コメントの中のタグも目印
+            with self.subTest(body=body):
+                self.assertEqual(gate_change.run(self.ctx(self.gate_head(), body)).status, Status.FAIL)
+
+    def test_declaration_starting_new_block_passes(self):
+        for body in ("品質ゲートの変更: あり\n\n```\ncode\n```\n[x]: /u\n<pre>\n",   # 目印が宣言より後
+                     "- [ ] 確認\n\n<!-- 説明 -->\n品質ゲートの変更: あり\n",      # テンプレートの形
+                     "a < b\n\n<!-- x -->\n<!-- y -->\n品質ゲートの変更: あり",
+                     "x\r\n\r\n品質ゲートの変更: あり\r\n"):
             with self.subTest(body=body):
                 self.assertEqual(gate_change.run(self.ctx(self.gate_head(), body)).status, Status.PASS)
 
