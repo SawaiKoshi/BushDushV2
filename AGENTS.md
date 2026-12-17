@@ -29,6 +29,7 @@
 | エージェント間の引き継ぎ | [docs/harness/handoff.md](docs/harness/handoff.md) |
 | PR までの流れ、承認、止まるべきとき | [docs/harness/stop-and-approval.md](docs/harness/stop-and-approval.md) |
 | どのルールが、どこで、どこまで強制されているか | [docs/harness/control-layers.md](docs/harness/control-layers.md) |
+| PR ごとの自動の検査（Gate 0） | [docs/harness/gate0.md](docs/harness/gate0.md) |
 | 独立レビューの手順 | [docs/harness/independent-review.md](docs/harness/independent-review.md) |
 | Run・Trace の記録 | [docs/harness/runs-and-traces.md](docs/harness/runs-and-traces.md) |
 | Skills の置き場所と導入条件 | [docs/harness/skills-policy.md](docs/harness/skills-policy.md) |
