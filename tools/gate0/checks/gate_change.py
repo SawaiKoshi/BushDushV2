@@ -31,7 +31,9 @@ GATE_NAMES = {".gitattributes"}
 DECLARATION = re.compile(r"[ ]{0,3}(?:[-*][ ]{1,4})?品質ゲートの変更[ \t]*[:：][ \t]*あり[ \t]*")
 # 宣言を表示されない場所に隠せる仕組みの目印: フェンス、参照の定義、HTML（コメント <!-- 以外のタグ・<? ・<! の始まり）
 HIDING_MARKERS = re.compile(r"```|~~~|\]:|<(?:[A-Za-z/?]|!(?!--))")
-# 行全体が 1 つの HTML コメント（宣言の直前に置いてよい）
+# _clean_lines とブラウザでコメントの終わりがずれうる行（-->の後ろに文字がある、行の途中から <!-- が始まる）も目印にする
+COMMENT_MISMATCH = re.compile(r"-->[ \t]*\S|^(?![ ]{0,3}<!--).*<!--")
+# 行全体が 1 つの HTML コメント（宣言の直前に何行でも置いてよい）
 COMMENT_LINE = re.compile(r"[ ]{0,3}<!--(?:(?!-->).)*-->[ \t]*")
 MAX_BODY = 65536  # GitHub の PR 本文の上限（文字）
 
@@ -45,9 +47,10 @@ def has_declaration(body: str) -> bool:
 
     Markdown の解釈を正確にまねるのは難しく、まねると宣言を表示されない場所に隠す余地が残る（独立レビューで
     何度も見つかった）。そのため、次の 2 つを満たす宣言だけを数え、それ以外は不合格の方向に倒す。
-    1. 隠す仕組みの目印（HIDING_MARKERS: ``` 、~~~ 、]: 、コメント以外の HTML）を含む最初の行より前にある。
-       コメントやコードの中の行も目印として数える。
-    2. 新しい段落として始まる: 直前の行が空行か本文の先頭。間に、行全体が 1 つの HTML コメントの行を挟んでよい。
+    1. 隠す仕組みの目印（HIDING_MARKERS: ``` 、~~~ 、]: 、コメント以外の HTML。COMMENT_MISMATCH: コメントの
+       終わりの解釈がずれうる行）を含む最初の行より前にある。コメントやコードの中の行も目印として数える。
+       コードの中の List<T> のように、< の後に英字が続く書き方も目印になる（安全側の誤検出）。
+    2. 新しい段落として始まる: 直前の行が空行か本文の先頭。間に、行全体が 1 つの HTML コメントの行を何行でも挟んでよい。
        これで、前の行から続くリンクのタイトル・画像の代替文字列・参照の定義のラベルの中に宣言を置けない。
     HTML コメントの中の宣言を数えないために、_clean_lines の結果も使う。
     隠す余地を減らすための規則で、完全ではない。宣言は人のレビューでも確かめる。
@@ -56,7 +59,7 @@ def has_declaration(body: str) -> bool:
     raw = body.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     block_start = True  # 次の行が新しい段落として始まれるか
     for raw_line, (line, in_fence) in zip(raw, _clean_lines(body)):
-        if HIDING_MARKERS.search(raw_line):
+        if HIDING_MARKERS.search(raw_line) or COMMENT_MISMATCH.search(raw_line):
             return False
         if block_start and not in_fence and DECLARATION.fullmatch(line):
             return True
@@ -97,5 +100,6 @@ def run(ctx: Context) -> CheckResult:
     elif len(body) > MAX_BODY:
         findings.append(Finding("PR body", f"PR 本文が長すぎる（{MAX_BODY} 文字まで）"))
     elif not has_declaration(body):
-        findings.append(Finding("PR body", "品質ゲートを変えているが、PR 本文に「品質ゲートの変更: あり」の行がない"))
+        findings.append(Finding("PR body", "品質ゲートを変えているが、PR 本文に数えられる「品質ゲートの変更: あり」の行がない"
+                                           "（空行の直後に書く。コードブロック・HTML・<英字 などより前、たとえば本文の先頭に書く）"))
     return CheckResult.from_findings(findings, note)

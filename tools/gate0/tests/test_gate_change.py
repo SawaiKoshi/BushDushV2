@@ -203,7 +203,12 @@ class RunTests(RepoTestCase):
                      "<details>\n\n品質ゲートの変更: あり\n",              # タグはすべて目印（安全側）
                      "- [ ] 確認\n品質ゲートの変更: あり\n",                # 直前の行が空行でない
                      "x\n<!-- c -->\n品質ゲートの変更: あり\n",             # コメントの行の前が空行でない
-                     "<!-- <b> -->\n品質ゲートの変更: あり\n"):            # コメントの中のタグも目印
+                     "<!-- <b> -->\n品質ゲートの変更: あり\n",             # コメントの中のタグも目印
+                     # 最終確認 6 回目 Claude #1: コメントの終わりの解釈のずれ
+                     "<!-- a --><!-- b\n-->\n\n品質ゲートの変更: あり\n",
+                     "x <!-- b\n-->\n\n品質ゲートの変更: あり\n",
+                     "<!-- a\n--> x\n\n品質ゲートの変更: あり\n",
+                     "`List<T>`\n\n品質ゲートの変更: あり\n"):             # コードの中の <英字 も目印（安全側）
             with self.subTest(body=body):
                 self.assertEqual(gate_change.run(self.ctx(self.gate_head(), body)).status, Status.FAIL)
 
