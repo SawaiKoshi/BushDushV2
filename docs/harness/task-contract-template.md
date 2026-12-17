@@ -68,7 +68,7 @@
   - push の前に、`git log --format='%H %ae %ce' origin/main..<branch>` で確かめる。
   - 注釈つきタグを push するときは、タガーも確かめる（`git for-each-ref --format='%(refname) %(taggeremail)' refs/tags`）。
   - Gate 0 を入れた後も、この確認は push の前に続ける（CI が検査するのは push の後なので、公開を防げない）。
-  - 設定の方法（リポジトリの設定にするかなど）は未決（[ADR-0008](../adr/0008-github-permissions-and-gate0-first.md)）。グローバルな設定は変えない。
+  - 設定の方法: 公開用のリポジトリごとに、リポジトリ単位の `user.name` と `user.email` を noreply で設定する（2026-12-17 にオーナーが承認。正式な ADR は後続の PR で起票する。[ADR の README](../adr/README.md) の「承認済みで、起票を持ち越している判断」）。グローバルな設定は変えない。
 
 ## 書き方のポイント
 
