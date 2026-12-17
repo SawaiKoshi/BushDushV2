@@ -104,7 +104,7 @@ Phase 4A-5〜4A-8 で、オーナーは次の判断を承認しました。正�
 |---|---|---|
 | 公開履歴の是正 | 以前の公開リポジトリは、名前を変えて非公開にし、削除せずに保全する。このリポジトリは別のリポジトリとして新しく作り、作成者とコミッターが noreply の基点から始まる履歴だけを公開する。既存の履歴は書き換えない | 非公開にした以前のリポジトリを、いつまで保持するか |
 | noreply の採用 | 公開用のリポジトリごとに、リポジトリ単位の `user.name` と `user.email` を noreply で設定する。GitHub のアカウントで、メールアドレスを非公開にする設定と、非公開のアドレスを含むコマンドラインからの push を拒否する設定を有効にする。push の前に、作成者、コミッター、タガーを検査する。グローバルな設定は変えない | 検査を Gate 0 で自動化する方法（[ADR-0008](0008-github-permissions-and-gate0-first.md) の Gate 0 の候補） |
-| 独立レビューの権限制御 | 独立レビューは、実測で書き込みを止められた構成（Claude CLI と Codex CLI）で行う。Antigravity と T3 経由の Codex には技術的な read-only がないことを明記し、文書による指示や作業前後の照合を、OS やツールによる強制と区別する（[control-layers](../harness/control-layers.md)） | Antigravity を read-only で動かす方法 |
+| 独立レビューの権限制御 | 独立レビューは、実測で書き込みを止められた構成（Claude CLI と Codex CLI）で行う。Antigravity と T3 経由の Codex は、read-only を強制する設定をしておらず、強制されていることも確認できていないので、技術的な read-only を保証する構成として扱わないと明記し、文書による指示や作業前後の照合を、OS やツールによる強制と区別する（[control-layers](../harness/control-layers.md)） | Antigravity を read-only で動かす方法 |
 | 公開用リポジトリの分離 | push は、公開専用のローカルリポジトリから、明示した refspec だけで行う。元のリポジトリからは push しない。元のリポジトリの push 先は、ローカルの設定で無効にした（補助的な対策で、回避できる） | GitHub 側で誤 push を止める仕組み（Rulesets。[ADR-0008](0008-github-permissions-and-gate0-first.md)）。元のリポジトリに push を拒否するフックを置くか |
 
 - 1 つ目と 4 つ目は、1 つの ADR にまとめることもできます。どうまとめるかは、起票のときにオーナーが判断します。
