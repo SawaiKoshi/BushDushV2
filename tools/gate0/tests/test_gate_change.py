@@ -121,6 +121,18 @@ class RunTests(RepoTestCase):
         body = "- item\n\n    ```\n  品質ゲートの変更: あり\n    ```\n"
         self.assertEqual(gate_change.run(self.ctx(self.gate_head(), body)).status, Status.FAIL)
 
+    def test_declaration_in_fence_opened_on_list_marker_line_fails(self):
+        # 4B-1-R5 Codex #1: 「- ```」のように、リストの記号と同じ行で開くフェンス
+        for body in ("- ```\n  品質ゲートの変更: あり\n  ```\n", "1. ~~~\n   品質ゲートの変更: あり\n   ~~~\n",
+                     "> ```\n> 品質ゲートの変更: あり\n> ```\n"):
+            with self.subTest(body=body):
+                self.assertEqual(gate_change.run(self.ctx(self.gate_head(), body)).status, Status.FAIL)
+
+    def test_far_indented_fence_line_does_not_close(self):
+        # 4B-1-R5 Claude #1: 開いたフェンスより 4 文字以上深い ``` は閉じない（コードの中身）
+        body = "- item\n\n    ```\n            ```\n  品質ゲートの変更: あり\n    ```\n"
+        self.assertEqual(gate_change.run(self.ctx(self.gate_head(), body)).status, Status.FAIL)
+
     def test_declaration_after_closed_fence_passes(self):
         body = "```\nコード\n```\n品質ゲートの変更: あり\n"
         self.assertEqual(gate_change.run(self.ctx(self.gate_head(), body)).status, Status.PASS)

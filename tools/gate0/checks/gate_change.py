@@ -29,6 +29,7 @@ GATE_NAMES = {".gitattributes"}
 # 字下げは 3 文字まで（4 文字以上やタブは Markdown のコードブロックになり、宣言として表示されない）
 # 箇条書きの記号の後の空白は 1〜4 文字（5 文字以上はリストの中のコードブロックになる）
 DECLARATION = re.compile(r"[ ]{0,3}(?:[-*][ ]{1,4})?品質ゲートの変更[ \t]*[:：][ \t]*あり[ \t]*")
+LIST_OR_QUOTE_PREFIX = re.compile(r"[ ]*(?:(?:[-*+]|[0-9]{1,9}[.)])[ ]+|>[ ]?)*")
 MAX_BODY = 65536  # GitHub の PR 本文の上限（文字）
 
 
@@ -42,16 +43,19 @@ def has_declaration(body: str) -> bool:
     リストの中のコードブロック（字下げしたフェンス）も除くため、字下げの深さにかかわらず、
     ``` か ~~~ で始まる行をフェンスとして扱う（宣言を数えない方向に倒す。安全側）。
     """
-    fence = None
+    fence = None  # (記号, 長さ, 開始の列)
     for line, in_fence in _clean_lines(body):
-        stripped = line.strip()
-        if stripped[:3] in ("```", "~~~"):
-            ch = stripped[0]
-            run = len(stripped) - len(stripped.lstrip(ch))
+        # リストの記号（-、*、+、1.）と引用（>）を除いた位置で、フェンスを探す（「- ```」のような開き方もある）
+        m = LIST_OR_QUOTE_PREFIX.match(line)
+        col = m.end()
+        rest = line[col:]
+        if rest[:3] in ("```", "~~~"):
+            ch = rest[0]
+            run = len(rest) - len(rest.lstrip(ch))
             if fence is None:
-                fence = (ch, run)
-            elif ch == fence[0] and run >= fence[1] and stripped.strip(ch) == "":
-                fence = None
+                fence = (ch, run, col)
+            elif ch == fence[0] and run >= fence[1] and rest.strip(ch).strip() == "" and abs(col - fence[2]) <= 3:
+                fence = None  # 閉じるのは、開いたフェンスと字下げの差が 3 文字以内のときだけ
             continue
         if fence is None and not in_fence and DECLARATION.fullmatch(line):
             return True

@@ -11,6 +11,7 @@ head のツリーのすべての .md（tools/gate0/tests/fixtures/ の下を除�
 from __future__ import annotations
 
 import posixpath
+import re
 import string
 import sys
 from pathlib import Path
@@ -162,6 +163,24 @@ def _blank_code_and_comments(line: str, in_comment: bool, later: str = "") -> tu
     return "".join(out), in_comment
 
 
+# 段落を終わらせるブロックの始まり（リスト、見出し、フェンス、引用、HTML のブロック）
+BLOCK_START = re.compile(r"^[ ]{0,3}(?:[-*+][ \t]|[0-9]{1,9}[.)][ \t]|#{1,6}(?:[ \t]|$)|```|~~~|>|<)")
+
+
+def _paragraph_rest(lines: list[str], start: int) -> str:
+    """lines[start:] のうち、同じ段落に属する行（空行かブロックの始まりの手前まで）。
+
+    行の途中で始まるコメントが閉じるかどうかを調べるときだけ呼ぶ（呼ぶ回数を減らして、処理時間を抑える）。
+    段落の終わりを早めに判定するので、コメントでないと判断する方向（リンクを検査する方向）に倒れる。
+    """
+    rest = []
+    for nxt in lines[start:]:
+        if not nxt.strip() or BLOCK_START.match(nxt):
+            break
+        rest.append(nxt)
+    return "\n".join(rest)
+
+
 def extract_links(text: str) -> list[tuple[int, str]]:
     """(行番号, リンク先) の一覧。コードブロックとインラインコードの中は除く。"""
     result: list[tuple[int, str]] = []
@@ -183,12 +202,8 @@ def extract_links(text: str) -> list[tuple[int, str]]:
                 continue
         if fence is not None:
             continue
-        later_lines = []
-        for nxt in all_lines[no:]:
-            if not nxt.strip():
-                break  # 段落は空行で終わる
-            later_lines.append(nxt)
-        code_free, in_comment = _blank_code_and_comments(line, in_comment, "\n".join(later_lines))
+        later = _paragraph_rest(all_lines, no) if "<!--" in line else ""
+        code_free, in_comment = _blank_code_and_comments(line, in_comment, later)
         pos = 0
         while True:
             at = code_free.find("](", pos)

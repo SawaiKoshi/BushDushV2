@@ -275,6 +275,20 @@ class UnitTests(unittest.TestCase):
     def test_escaped_comment_start_is_literal(self):
         self.assertEqual(links.extract_links("\\<!-- [x](missing.md) -->\n"), [(1, "missing.md")])
 
+    # ---- 4B-1-R5 ----
+    def test_inline_comment_end_search_stops_at_block_start(self):
+        for sep in ("# heading", "- item", "> quote"):
+            with self.subTest(sep=sep):
+                text = f"text <!--\n{sep}\n[x](missing.md)\n-->\n"
+                self.assertIn((3, "missing.md"), links.extract_links(text))
+
+    def test_long_paragraph_is_linear_time(self):
+        import time
+        text = "ordinary text\n" * 20000
+        start = time.monotonic()
+        links.extract_links(text)
+        self.assertLess(time.monotonic() - start, 1.0)
+
     def test_angle_bracket_destination_is_unescaped(self):
         self.assertEqual(links.extract_links("[x](<file\\(1\\).md>)\n"), [(1, "file(1).md")])
 

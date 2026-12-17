@@ -276,6 +276,7 @@ class RunTests(RepoTestCase):
             "implicit-if": GOOD + "      - run: echo x\n        if: github.token != ''\n",
             "string-braces": GOOD + "        env:\n          T: \"${{ format('}}{0}', secrets.TEST) }}\"\n",
             "quoted-key": GOOD.replace(f"- uses: {PINNED}", '- "uses": actions/checkout@v4'),
+            "if-with-marker-in-string": GOOD + "      - run: echo x\n        if: startsWith(github.token, 'x') || contains('${{', 'x')\n",
         }
         for name, text in cases.items():
             with self.subTest(case=name):
