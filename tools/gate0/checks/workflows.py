@@ -38,7 +38,11 @@ DOCKER_PIN = re.compile(r"^docker://[^@\s]+@sha256:[0-9a-f]{64}$")
 HOSTED_LABEL = re.compile(r"^(ubuntu|windows|macos)-[0-9a-z.-]+$")
 ALLOWED_TRIGGERS = {"pull_request", "push", "workflow_dispatch", "schedule", "merge_group"}
 PERMISSION_LEVELS = {"read", "none"}
-CREDENTIAL_REF = re.compile(r"\bsecrets\b|\bgithub\s*\.\s*token\b|\bgithub\s*\[\s*'token'\s*\]", re.IGNORECASE)
+# secrets の参照と、github.token の直接・間接の参照（github[...]、toJSON(github) など）
+CREDENTIAL_REF = re.compile(r"\bsecrets\b|\bgithub\s*\.\s*token\b|\bgithub\s*\[|\(\s*github\s*\)", re.IGNORECASE)
+# YAML が改行とみなす文字（単独の CR、NEL、LS、PS）と、タブと LF 以外の制御文字。行を隠せるので拒否する
+BAD_CHARS = re.compile("[\x00-\x08\x0b-\x1f\x7f\x85\u2028\u2029\ufeff]")
+LOCAL_ACTION_PREFIX = "./.github/actions/"
 
 KEY = re.compile(r"^([A-Za-z0-9_-]+):(?:[ ]+(.*))?$")
 BLOCK_INDICATOR = re.compile(r"^[|>][-+]?[1-9]?$")
@@ -94,7 +98,7 @@ def parse_scalar(text: str, no: int) -> str:
             inner, rest = "".join(buf), text[j + 1:]
             break
     else:
-        m = re.search(r"\s#", text)
+        m = re.search(r"[ \t]#", text)
         value = (text[:m.start()] if m else text).rstrip()
         if value == "{}" or FLOW_WORDS.match(value):
             return value
@@ -103,7 +107,7 @@ def parse_scalar(text: str, no: int) -> str:
         if re.search(r":(\s|$)", value):
             raise Unparsable(no, "値の中に「: 」がある（引用符で囲む）")
         return value
-    if rest.strip() and not re.match(r"^\s+#", rest):
+    if rest.strip() and not re.match(r"^[ \t]+#", rest):
         raise Unparsable(no, "引用符の後に余分な文字がある")
     return inner
 
@@ -113,7 +117,12 @@ def parse(text: str) -> list[Entry]:
     entries: list[Entry] = []
     stack: list[tuple[int, str]] = []  # (字下げ, キー)
     block: tuple[int, Entry, list[str]] | None = None
-    lines = text.replace("\r\n", "\n").split("\n")
+    text = text.replace("\r\n", "\n")
+    bad = BAD_CHARS.search(text)
+    if bad:
+        raise Unparsable(text.count("\n", 0, bad.start()) + 1,
+                         f"使えない文字 U+{ord(bad.group()):04X}（単独の CR などの改行や制御文字）がある")
+    lines = text.split("\n")
     for no, raw in enumerate(lines, start=1):
         if block is not None:
             indent0, entry, buf = block
@@ -157,7 +166,8 @@ def parse(text: str) -> list[Entry]:
                 raise Unparsable(no, "キーは英数字、_、- だけで、引用符なしで書く")
             entries.append(Entry(path, None, parse_scalar(content, no), no))
             continue
-        key, value_text = m.group(1), m.group(2) or ""
+        # キーは小文字にそろえて比べる（大文字・小文字の違いで方針の検査をすり抜けないように）
+        key, value_text = m.group(1).lower(), m.group(2) or ""
         bare = value_text.strip()
         if bare.startswith("#"):
             bare = ""
@@ -165,7 +175,7 @@ def parse(text: str) -> list[Entry]:
             entries.append(Entry(path, key, None, no))
             stack.append((key_indent, key))
         else:
-            head = re.split(r"\s#", bare, maxsplit=1)[0].strip()
+            head = re.split(r"[ \t]#", bare, maxsplit=1)[0].strip()
             if BLOCK_INDICATOR.match(head):
                 entry = Entry(path, key, "", no)
                 entries.append(entry)
@@ -195,7 +205,7 @@ def policy_findings(path: str, text: str) -> list[Finding]:
         findings.append(Finding(path, msg, no))
 
     for e in entries:
-        texts = [t for t in (e.key, e.value) if t]
+        texts = [t.lower() for t in (e.key, e.value) if t]
         if any(CREDENTIAL_REF.search(t) for t in texts):
             add("secrets か github.token を参照している（Gate 0 では CI に認証情報を渡さない）", e.line)
         if any("pull_request_target" in t or "workflow_run" in t for t in texts):
@@ -205,27 +215,32 @@ def policy_findings(path: str, text: str) -> list[Finding]:
             add(f"許可していないトリガー: {e.key}", e.line)
         if e.path == ("on", "[]") and e.key is None:
             for t in _labels(e.value or ""):
-                if t not in ALLOWED_TRIGGERS:
+                if t.lower() not in ALLOWED_TRIGGERS:
                     add(f"許可していないトリガー: {t}", e.line)
         if e.path == () and e.key == "on" and e.value is not None:
             if e.value == "":
                 add("on の値が空", e.line)
             for t in _labels(e.value):
-                if t not in ALLOWED_TRIGGERS:
+                if t.lower() not in ALLOWED_TRIGGERS:
                     add(f"許可していないトリガー: {t}", e.line)
         # 権限
         if e.key == "permissions":
             if e.path == ():
                 has_top_permissions = True
-            if e.value is not None and e.value not in ("{}", "read-all"):
+            if e.value is None and not any(c.path == e.path + ("permissions",) for c in entries):
+                add("permissions の値が空（null）。{} か、項目ごとの read と none を書く", e.line)
+            if e.value is not None and e.value.lower() not in ("{}", "read-all"):
                 add(f"permissions の値が許可されていない: {e.value}（{{}}、read-all、または項目ごとの read と none だけ）", e.line)
         if e.path and e.path[-1] == "permissions" and e.key is not None:
-            if e.value not in PERMISSION_LEVELS:
+            if (e.value or "").lower() not in PERMISSION_LEVELS:
                 add(f"permissions の {e.key} が {e.value}（read と none だけを使う。write はオーナーの承認を得て検査を変える）", e.line)
         # Action と再利用ワークフロー
         if e.key == "uses":
             ref = e.value or ""
-            if not (ref.startswith("./") or SHA_PIN.match(ref) or DOCKER_PIN.match(ref)):
+            if ref.startswith("./"):
+                if not ref.startswith(LOCAL_ACTION_PREFIX) or ".." in ref.split("/"):
+                    add(f"ローカルの Action は {LOCAL_ACTION_PREFIX} の下だけに置く（品質ゲートとして扱うため）: {ref}", e.line)
+            elif not (SHA_PIN.match(ref) or DOCKER_PIN.match(ref)):
                 add(f"Action が完全なコミット SHA で固定されていない: {ref}", e.line)
         # ランナー
         if e.key == "runs-on":
@@ -235,7 +250,7 @@ def policy_findings(path: str, text: str) -> list[Finding]:
                 add("runs-on に式を使っている（実行環境を静的に確かめられない）", e.line)
             else:
                 labels = _labels(e.value)
-                if any("self-hosted" in t for t in labels):
+                if any("self-hosted" in t.lower() for t in labels):
                     add("セルフホストランナーを使っている", e.line)
                 elif len(labels) != 1 or not HOSTED_LABEL.match(labels[0]):
                     add(f"runs-on が GitHub ホストランナーのラベルではない: {e.value}", e.line)

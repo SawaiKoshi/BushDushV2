@@ -53,7 +53,8 @@ def run(ctx: Context) -> CheckResult:
             "--report-format", "json", "--report-path", str(report),
         ]
         try:
-            proc = subprocess.run(cmd, capture_output=True, env=clean_env(), check=False, timeout=300)
+            # 作業フォルダも空の一時フォルダにする（現在のフォルダの設定を読ませない）
+            proc = subprocess.run(cmd, capture_output=True, env=clean_env(), check=False, timeout=300, cwd=tmp)
         except (OSError, subprocess.TimeoutExpired) as exc:
             return CheckResult.error(f"gitleaks を実行できない: {type(exc).__name__}")
         try:

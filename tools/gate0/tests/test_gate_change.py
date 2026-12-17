@@ -104,6 +104,14 @@ class RunTests(RepoTestCase):
         body = "```\n品質ゲートの変更: あり\n```\n"
         self.assertEqual(gate_change.run(self.ctx(self.gate_head(), body)).status, Status.FAIL)
 
+    def test_declaration_in_indented_code_block_fails(self):
+        for body in ("    品質ゲートの変更: あり\n", "\t品質ゲートの変更: あり\n"):
+            with self.subTest(body=body):
+                self.assertEqual(gate_change.run(self.ctx(self.gate_head(), body)).status, Status.FAIL)
+
+    def test_declaration_with_up_to_three_spaces_passes(self):
+        self.assertEqual(gate_change.run(self.ctx(self.gate_head(), "   品質ゲートの変更: あり\n")).status, Status.PASS)
+
     def test_bulleted_declaration_passes(self):
         self.assertEqual(gate_change.run(self.ctx(self.gate_head(), "- 品質ゲートの変更：あり\n")).status, Status.PASS)
 

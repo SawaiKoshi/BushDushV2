@@ -36,7 +36,7 @@ PR を作る・更新する・本文を編集する
 
 | ID | 検査 | 不合格の条件（要約） | 実装 |
 |---|---|---|---|
-| G0-1 | ワークフロー | actionlint の指摘。制限された YAML の書き方から外れている（引用符つきのキー、フロー形式、アンカー、エスケープ、複数行の値など。解釈できない表記は不合格）。許可リストにないトリガー（`pull_request_target`、`workflow_run`、`issue_comment` など）。SHA で固定していない Action。GitHub ホストランナー以外の `runs-on`。最上位の `permissions` がない、`write` や `write-all`。`secrets`（`secrets: inherit` を含む）や `github.token` の参照 | `checks/workflows.py` |
+| G0-1 | ワークフロー | actionlint の指摘。制限された YAML の書き方から外れている（引用符つきのキー、フロー形式、アンカー、エスケープ、複数行の値、単独の CR などの改行や制御文字。解釈できない表記は不合格。キーは大文字・小文字を区別せずに比べる）。許可リストにないトリガー（`pull_request_target`、`workflow_run`、`issue_comment` など）。SHA で固定していない Action。`./.github/actions/` の外のローカルの Action。GitHub ホストランナー以外の `runs-on`。最上位の `permissions` がない・値が空、`write` や `write-all`。`secrets`（`secrets: inherit` を含む）や `github.token`（`github[...]`、`toJSON(github)` を含む）の参照 | `checks/workflows.py` |
 | G0-2 | 秘密情報 | gitleaks が base..head のどれかのコミットで秘密情報を検出した（途中で消したものも、merge コミットにだけ入れたものも含む） | `checks/secrets.py` |
 | G0-3 | noreply | base..head のコミットの作成者かコミッターが、GitHub の noreply アドレスではない | `checks/identity.py` |
 | G0-4 | Unity の .meta | `.meta` がない、対応する実体がない、GUID がない・重複している | `checks/unity_meta.py` |

@@ -26,7 +26,8 @@ GATE_FILES = {
 # どの階層にあっても品質ゲートとして扱うファイル名（下位フォルダの .gitattributes も LFS の判定を変える）
 GATE_NAMES = {".gitattributes"}
 # 1 行全体が宣言であること。行頭の箇条書きの記号は 1 つまで（正規表現が二乗の時間にならない形）
-DECLARATION = re.compile(r"[ \t]*(?:[-*][ \t]*)?品質ゲートの変更[ \t]*[:：][ \t]*あり[ \t]*")
+# 字下げは 3 文字まで（4 文字以上やタブは Markdown のコードブロックになり、宣言として表示されない）
+DECLARATION = re.compile(r"[ ]{0,3}(?:[-*][ \t]*)?品質ゲートの変更[ \t]*[:：][ \t]*あり[ \t]*")
 MAX_BODY = 65536  # GitHub の PR 本文の上限（文字）
 
 

@@ -140,6 +140,43 @@ class PolicyTests(unittest.TestCase):
     def test_tab_indent_is_rejected(self):
         self.assert_rejected(GOOD.replace("    runs-on:", "\truns-on:"), "タブ")
 
+    # ---- 再レビューの指摘（4B-1-R2） ----
+    def test_bare_cr_hiding_a_line_is_rejected(self):
+        for hidden in ("  pull_request: #\r  pull_request_target:", "# x\r  pull_request_target:"):
+            with self.subTest(hidden=hidden):
+                text = GOOD.replace("  pull_request:\n", hidden + "\n")
+                self.assert_rejected(text, "U+000D")
+
+    def test_other_yaml_line_breaks_are_rejected(self):
+        for ch in ("\x85", " ", " "):
+            with self.subTest(ch=hex(ord(ch))):
+                self.assert_rejected(GOOD.replace("    runs-on: ubuntu-24.04", "    runs-on: ubuntu-24.04 #" + ch + "    permissions: write-all"), "使えない文字")
+
+    def test_control_character_is_rejected(self):
+        self.assert_rejected(GOOD.replace("name: ok", "name: o\x0bk"), "使えない文字")
+
+    def test_uppercase_keys_are_checked(self):
+        self.assert_rejected(GOOD.replace("permissions: {}", "Permissions: write-all"), "permissions")
+        self.assert_rejected(GOOD.replace(f"- uses: {PINNED}", "- Uses: actions/checkout@v4"), "SHA")
+        self.assert_rejected(GOOD.replace("runs-on: ubuntu-24.04", "Runs-On: Self-Hosted"), "セルフホスト")
+        self.assert_rejected(GOOD.replace("  pull_request:", "  Pull_Request_Target:"), "pull_request_target")
+
+    def test_null_permissions_is_rejected(self):
+        self.assert_rejected(GOOD.replace("permissions: {}", "permissions:"), "null")
+
+    def test_local_action_outside_github_actions_is_rejected(self):
+        self.assert_rejected(GOOD.replace(PINNED, "./tools/ci-action"), "ローカルの Action")
+        self.assert_rejected(GOOD.replace(PINNED, "./.github/actions/../../tools/x"), "ローカルの Action")
+
+    def test_indirect_github_token_is_rejected(self):
+        for expr in ("${{ toJSON(github) }}", "${{ github['token'] }}", "${{ github[format('{0}', 'token')] }}"):
+            with self.subTest(expr=expr):
+                self.assert_rejected(GOOD + f"      - run: echo '{expr}'\n", "github.token")
+
+    def test_hash_without_space_is_not_a_comment_boundary_for_tabs(self):
+        # YAML の空白はスペースとタブだけ。タブの後の # はコメント
+        self.assertEqual(self.msgs(GOOD.replace("runs-on: ubuntu-24.04", "runs-on: ubuntu-24.04\t# c")), [])
+
     def test_crlf_workflow_is_accepted(self):
         self.assertEqual(self.msgs(GOOD.replace("\n", "\r\n")), [])
 
