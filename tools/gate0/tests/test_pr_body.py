@@ -311,6 +311,15 @@ class CleanLinesTests(unittest.TestCase):
         lines = pr_body._clean_lines("``` a`\n```\n## 1. x\n```\n")
         self.assertEqual([f for _, f in lines], [False, True, True, True, False])
 
+    def test_closing_fence_allows_only_spaces_after(self):
+        # 最終確認 4 回目 Claude #2: 「``` `」や「~~~ ~」は閉じるフェンスではない
+        for body in ("```\n``` `\n## 1. x\n```\n", "~~~\n~~~ ~\n## 1. x\n~~~\n"):
+            with self.subTest(body=body):
+                lines = pr_body._clean_lines(body)
+                self.assertEqual([f for _, f in lines], [True, True, True, True, False])
+        lines = pr_body._clean_lines("```\nx\n```  \t\n## 1. x\n")
+        self.assertEqual([f for _, f in lines], [True, True, True, False, False])
+
     def test_tilde_fence_may_have_backtick_in_info_string(self):
         lines = pr_body._clean_lines("~~~ a`\n## 1. x\n~~~\n")
         self.assertEqual([f for _, f in lines], [True, True, True, False])

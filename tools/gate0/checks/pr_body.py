@@ -73,7 +73,8 @@ def _clean_lines(body: str) -> list[tuple[str, bool]]:
                         fence = (ch, run)
                         out.append((line, True))
                         continue
-                elif ch == fence[0] and run >= fence[1] and stripped.strip(ch).strip() == "":
+                # 閉じるフェンスの後ろに書けるのは空白とタブだけ（「``` `」は閉じない）
+                elif ch == fence[0] and run >= fence[1] and stripped[run:].strip(" \t") == "":
                     fence = None
                     out.append((line, True))
                     continue

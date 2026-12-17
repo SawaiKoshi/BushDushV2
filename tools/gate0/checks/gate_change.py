@@ -29,10 +29,8 @@ GATE_NAMES = {".gitattributes"}
 # 字下げは 3 文字まで（4 文字以上やタブは Markdown のコードブロックになり、宣言として表示されない）
 # 箇条書きの記号の後の空白は 1〜4 文字（5 文字以上はリストの中のコードブロックになる）
 DECLARATION = re.compile(r"[ ]{0,3}(?:[-*][ ]{1,4})?品質ゲートの変更[ \t]*[:：][ \t]*あり[ \t]*")
-# 入れ子のフェンスを探すときに行頭から除く文字（空白、タブ、引用記号、リスト記号、番号付きリストの数字と記号）
-NESTED_PREFIX_CHARS = " \t>-*+.)0123456789"
-# リンクの参照の定義の始まり（行頭の記号を除いた後）
-REFERENCE_DEFINITION = re.compile(r"\[[^\]]*\]:")
+# 宣言を表示されない場所に隠せる仕組みの目印（フェンス、参照の定義、内容を表示しない・整形しない HTML ブロック）
+HIDING_MARKERS = re.compile(r"```|~~~|\]:|<(?:pre|script|style|textarea)(?![a-z0-9-])", re.IGNORECASE)
 MAX_BODY = 65536  # GitHub の PR 本文の上限（文字）
 
 
@@ -43,26 +41,18 @@ def is_gate(path: str) -> bool:
 def has_declaration(body: str) -> bool:
     """表示される行（HTML コメントとコードブロックの外）に宣言があるか。改行コードは CRLF も LF も同じに扱う。
 
-    コードブロックの判定は、1 列目から始まるフェンスについてだけ _clean_lines に任せる。
-    次の行は、Markdown の入れ子の解釈が複雑で、宣言を表示されない場所に隠す余地がある。そのため、宣言より前に
-    1 つでもあれば、宣言を数えない（不合格の方向に倒す）。
-    - 1 列目以外から始まるフェンス（字下げした ```、「- ```」「> ```」「-<タブ>```」など）。コードブロックの中にあっても数える。
-    - リンクの参照の定義（「[x]: /url "タイトル」。タイトルは複数の行にまたがれ、表示されない）。
-    宣言は、これらより前に書くこと（PR テンプレートでは、最後の「確認事項」にある）。
+    Markdown のコードブロック・参照の定義・HTML ブロックの解釈は複雑で、正確にまねると、宣言を表示されない場所に
+    隠す余地が残る（独立レビューで何度も見つかった）。そのため、宣言は「隠す仕組みが現れるより前」の行に
+    あるときだけ数える（不合格の方向に倒す）。元の本文（HTML コメントやコードの中も含む）で、次のどれかを
+    含む最初の行より後の宣言は数えない: ``` 、~~~ 、]: （参照の定義）、<pre <script <style <textarea 。
+    それより前の行では、HTML コメントの中の宣言を数えないために _clean_lines の結果を使う。
+    PR テンプレートでは、宣言は最後の「確認事項」にあり、その前にこれらはない。
     """
-    hidden_possible = False
-    for line, in_fence in _clean_lines(body):
-        rest = line.lstrip(NESTED_PREFIX_CHARS)
-        if rest[:3] in ("```", "~~~"):
-            if rest != line:
-                hidden_possible = True
-            continue
-        if in_fence:
-            continue
-        if REFERENCE_DEFINITION.match(rest):
-            hidden_possible = True
-            continue
-        if not hidden_possible and DECLARATION.fullmatch(line):
+    raw = body.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    for raw_line, (line, in_fence) in zip(raw, _clean_lines(body)):
+        if HIDING_MARKERS.search(raw_line):
+            return False
+        if not in_fence and DECLARATION.fullmatch(line):
             return True
     return False
 

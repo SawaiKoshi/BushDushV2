@@ -169,9 +169,31 @@ class RunTests(RepoTestCase):
         body = "品質ゲートの変更: あり\n\n- ```\n  code\n  ```\n"
         self.assertEqual(gate_change.run(self.ctx(self.gate_head(), body)).status, Status.PASS)
 
-    def test_declaration_after_closed_fence_passes(self):
+    def test_declaration_after_closed_fence_fails_closed(self):
+        # 最終確認 4 回目の後: 宣言は、隠す仕組みの目印より前にあるときだけ数える（閉じたフェンスの後でも数えない）
         body = "```\nコード\n```\n品質ゲートの変更: あり\n"
-        self.assertEqual(gate_change.run(self.ctx(self.gate_head(), body)).status, Status.PASS)
+        self.assertEqual(gate_change.run(self.ctx(self.gate_head(), body)).status, Status.FAIL)
+
+    def test_final4_hidden_declarations_fail(self):
+        # 最終確認 4 回目 Claude #1〜#3 と、HTML ブロック
+        for body in ("`<!--`\n```\n-->\n品質ゲートの変更: あり\n```\n",     # #1 コードスパンの <!--
+                     "<!-->\n```\n-->\n品質ゲートの変更: あり\n```\n",      # #1 HTML ブロック
+                     "```\n``` `\n品質ゲートの変更: あり\n```\n",           # #2 閉じないフェンス
+                     '[a\\]b]: /u "\n品質ゲートの変更: あり\n"\n',          # #3 エスケープした ]
+                     '[\nx]: /u "\n品質ゲートの変更: あり\n"\n',            # #3 複数行のラベル
+                     "<textarea>\n品質ゲートの変更: あり\n</textarea>\n",
+                     "<PRE>\n品質ゲートの変更: あり\n</PRE>\n",
+                     "<script>\n品質ゲートの変更: あり\n</script>\n",
+                     "<style>\n品質ゲートの変更: あり\n</style>\n",
+                     "<!-- ``` -->\n品質ゲートの変更: あり\n"):              # コメントの中の目印も数える
+            with self.subTest(body=body):
+                self.assertEqual(gate_change.run(self.ctx(self.gate_head(), body)).status, Status.FAIL)
+
+    def test_markers_after_declaration_and_similar_tags_pass(self):
+        for body in ("品質ゲートの変更: あり\n\n```\ncode\n```\n[x]: /u\n<pre>\n",
+                     "<preview>\n<details>\n- [ ] 確認\n品質ゲートの変更: あり\n"):
+            with self.subTest(body=body):
+                self.assertEqual(gate_change.run(self.ctx(self.gate_head(), body)).status, Status.PASS)
 
     def test_bulleted_declaration_passes(self):
         self.assertEqual(gate_change.run(self.ctx(self.gate_head(), "- 品質ゲートの変更：あり\n")).status, Status.PASS)
