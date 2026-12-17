@@ -1,0 +1,193 @@
+"""G0-9 links のテスト。異常系はすべて run(ctx) を通して FAIL になることを確かめる。"""
+from __future__ import annotations
+
+import unittest
+from pathlib import Path
+
+from helpers import RepoTestCase
+from lib import Context, Status
+from checks import links
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+
+
+class LinksBase(RepoTestCase):
+    def run_links(self, files: dict[str, str | bytes]):
+        for p, c in files.items():
+            self.repo.write(p, c)
+        sha = self.repo.commit("links")
+        return links.run(self.repo.context(None, sha))
+
+    def assertPasses(self, files):
+        res = self.run_links(files)
+        self.assertEqual(res.status, Status.PASS, [(f.path, f.line, f.message) for f in res.findings])
+
+    def assertFailsWith(self, files, needle=""):
+        res = self.run_links(files)
+        self.assertEqual(res.status, Status.FAIL, res.note)
+        self.assertIn(needle, "\n".join(f.message for f in res.findings))
+        return res
+
+
+class RealMainTests(unittest.TestCase):
+    def test_real_head_passes(self):
+        res = links.run(Context(repo=REPO_ROOT, head="HEAD"))
+        self.assertEqual(res.status, Status.PASS, [(f.path, f.line, f.message) for f in res.findings])
+
+
+class NormalTests(LinksBase):
+    def test_relative_file_and_folder(self):
+        self.assertPasses({
+            "README.md": "[a](docs/a.md) [d](docs/) [d2](docs) [root](.)\n",
+            "docs/a.md": "[up](../README.md) [self](a.md#sec) [dot](./a.md)\n",
+        })
+
+    def test_root_relative(self):
+        self.assertPasses({"README.md": "x", "docs/deep/a.md": "[r](/README.md) [d](/docs/deep/)\n"})
+
+    def test_fragment_and_title(self):
+        self.assertPasses({"README.md": '[a](a.md#x "title") [b](a.md \'t\') [c](a.md#y)\n', "a.md": "x"})
+
+    def test_angle_brackets_and_spaces(self):
+        self.assertPasses({"README.md": "[a](<my file.md>) [b](my%20file.md)\n", "my file.md": "x"})
+
+    def test_percent_encoded_japanese(self):
+        self.assertPasses({"README.md": "[a](%E6%97%A5%E6%9C%AC.md)\n", "日本.md": "x"})
+
+    def test_image(self):
+        self.assertPasses({"README.md": "![alt](img/a.png)\n", "img/a.png": b"\x89PNG"})
+
+    def test_nested_image_link(self):
+        self.assertPasses({"README.md": "[![alt](img/a.png)](docs/a.md)\n", "img/a.png": b"x", "docs/a.md": "x"})
+
+    def test_external_and_anchor_links_ignored(self):
+        self.assertPasses({"README.md": (
+            "[a](https://example.com/x) [b](http://example.com) [c](mailto:a@example.com) "
+            "[d](#section) [e](HTTPS://EXAMPLE.COM)\n")})
+
+    def test_parentheses_in_path(self):
+        self.assertPasses({"README.md": "[a](a(1).md)\n", "a(1).md": "x"})
+
+    def test_fenced_code_block_ignored(self):
+        self.assertPasses({"README.md": "```\n[a](missing.md)\n```\n~~~md\n[b](missing.md)\n~~~\n"})
+
+    def test_four_backtick_fence_with_inner_fence(self):
+        self.assertPasses({"README.md": "````\n```\n[a](missing.md)\n```\n[b](missing.md)\n````\n"})
+
+    def test_inline_code_ignored(self):
+        self.assertPasses({"README.md": "`[a](missing.md)` と ``[b](`x`)(missing.md)``\n"})
+
+    def test_fixtures_directory_excluded(self):
+        self.assertPasses({"README.md": "x", "tools/gate0/tests/fixtures/bad.md": "[a](missing.md)\n"})
+
+    def test_no_md_files(self):
+        self.assertPasses({"a.txt": "[a](missing.md)"})
+
+    def test_empty_md(self):
+        self.assertPasses({"README.md": ""})
+
+    def test_crlf(self):
+        self.assertPasses({"README.md": "[a](a.md)\r\n", "a.md": "x"})
+
+    def test_link_to_non_md_file(self):
+        self.assertPasses({"README.md": "[a](.github/x.yml)\n", ".github/x.yml": "a: 1\n"})
+
+    def test_uppercase_extension_is_checked_too(self):
+        res = self.run_links({"A.MD": "[a](missing.md)\n"})
+        self.assertEqual(res.status, Status.FAIL)
+
+
+class AbnormalTests(LinksBase):
+    def test_missing_file_reports_source_line_target(self):
+        res = self.assertFailsWith({"docs/a.md": "ok\n\nちがう [x](nothing.md) です\n"}, "nothing.md")
+        f = res.findings[0]
+        self.assertEqual((f.path, f.line), ("docs/a.md", 3))
+
+    def test_resolved_from_source_directory_not_root(self):
+        self.assertFailsWith({"README.md": "x", "docs/a.md": "[r](README.md)\n"}, "README.md")
+
+    def test_root_relative_missing(self):
+        self.assertFailsWith({"docs/a.md": "[r](/nothing.md)\n"}, "nothing.md")
+
+    def test_outside_repository(self):
+        self.assertFailsWith({"a.md": "[r](../outside.md)\n"}, "リポジトリの外")
+
+    def test_outside_repository_after_descending(self):
+        self.assertFailsWith({"docs/a.md": "[r](../../x.md)\n"}, "リポジトリの外")
+
+    def test_dotdot_that_stays_inside_is_ok_but_missing(self):
+        self.assertFailsWith({"docs/a.md": "[r](x/../nothing.md)\n"}, "nothing.md")
+
+    def test_missing_image(self):
+        self.assertFailsWith({"README.md": "![alt](img/none.png)\n"}, "none.png")
+
+    def test_missing_folder(self):
+        self.assertFailsWith({"README.md": "[d](nodir/)\n"}, "nodir/")
+
+    def test_file_with_trailing_slash(self):
+        self.assertFailsWith({"README.md": "[d](a.md/)\n", "a.md": "x"}, "a.md/")
+
+    def test_case_mismatch(self):
+        self.assertFailsWith({"README.md": "[a](Docs/A.md)\n", "docs/a.md": "x"}, "Docs/A.md")
+
+    def test_backslash_path(self):
+        self.assertFailsWith({"README.md": "[a](docs\\a.md)\n", "docs/a.md": "x"}, "a.md")
+
+    def test_bad_percent_encoding(self):
+        self.assertFailsWith({"README.md": "[a](%FF.md)\n"}, "エンコード")
+
+    def test_encoded_name_not_found(self):
+        self.assertFailsWith({"README.md": "[a](my%20file.md)\n", "my_file.md": "x"}, "my%20file.md")
+
+    def test_empty_target(self):
+        self.assertFailsWith({"README.md": "[a]()\n"}, "空")
+
+    def test_fragment_only_with_path_still_checks_path(self):
+        self.assertFailsWith({"README.md": "[a](nothing.md#section)\n"}, "nothing.md#section")
+
+    def test_unknown_scheme_is_not_exempt(self):
+        self.assertFailsWith({"README.md": "[a](ftp://example.com/x)\n"}, "ftp:")
+
+    def test_non_utf8_md(self):
+        self.assertFailsWith({"README.md": b"[a](\xff.md)\n"}, "UTF-8")
+
+    def test_broken_link_after_code_block(self):
+        res = self.assertFailsWith({"README.md": "```\n[a](x.md)\n```\n[b](missing.md)\n"}, "missing.md")
+        self.assertEqual(res.findings[0].line, 4)
+
+    def test_unclosed_fence_hides_following_lines_like_markdown(self):
+        # 閉じていないコードブロックは末尾まで続く（CommonMark と同じ）。前の行のリンクは検査される
+        res = self.assertFailsWith({"README.md": "[a](missing.md)\n```\n[b](also-missing.md)\n"}, "missing.md")
+        self.assertEqual(len(res.findings), 1)
+
+    def test_unmatched_backtick_does_not_hide_link(self):
+        self.assertFailsWith({"README.md": "`未完 [a](missing.md)\n"}, "missing.md")
+
+    def test_inline_code_does_not_hide_other_link_on_the_line(self):
+        self.assertFailsWith({"README.md": "`code` [a](missing.md)\n"}, "missing.md")
+
+    def test_multiple_findings_are_sorted_and_deterministic(self):
+        files = {"b.md": "[x](n1.md)\n[y](n2.md)\n", "a.md": "[z](n3.md)\n"}
+        r1 = self.run_links(files)
+        keys = [(f.path, f.line) for f in r1.findings]
+        self.assertEqual(keys, [("a.md", 1), ("b.md", 1), ("b.md", 2)])
+
+    def test_fixture_exclusion_is_only_for_that_directory(self):
+        self.assertFailsWith({"tools/gate0/tests/other/bad.md": "[a](missing.md)\n"}, "missing.md")
+
+
+class UnitTests(unittest.TestCase):
+    def test_resolve(self):
+        self.assertEqual(links.resolve("docs/a.md", "../README.md"), "README.md")
+        self.assertEqual(links.resolve("docs/a.md", "/x/y.md"), "x/y.md")
+        self.assertEqual(links.resolve("a.md", "."), "")
+        self.assertIsNone(links.resolve("a.md", "../x"))
+        with self.assertRaises(ValueError):
+            links.resolve("a.md", "%FF")
+
+    def test_extract_links(self):
+        self.assertEqual(links.extract_links("[a](x.md) ![b](y.png \"t\")\n"), [(1, "x.md"), (1, "y.png")])
+
+
+if __name__ == "__main__":
+    unittest.main()
