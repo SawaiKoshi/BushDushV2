@@ -1,15 +1,17 @@
-"""G0-9: Markdown の相対リンクの検査。
+r"""G0-9: Markdown の相対リンクの検査。
 
 head のツリーのすべての .md（tools/gate0/tests/fixtures/ の下を除く）にある
 `[text](target)` と `![alt](target)` のリンク先が、head のツリーに存在するかを調べる。
 - http:、https:、mailto:、# で始まるリンクは対象外。
-- コードブロックとインラインコードの中は対象外。
+- コードブロック、インラインコード、HTML コメントの中は対象外。
+- `[` と対応しない `](` や、`\](` はリンクとして扱わない。リンク先のバックスラッシュによるエスケープは戻す。
 - 対応していないもの（参照式のリンク `[text][ref]`、インデントによるコードブロック、
   複数行にまたがるインラインコード）は、検査しない。
 """
 from __future__ import annotations
 
 import posixpath
+import string
 import sys
 from pathlib import Path
 from urllib.parse import unquote
@@ -25,6 +27,7 @@ TITLE = "相対リンクの検査"
 
 EXCLUDED_PREFIX = "tools/gate0/tests/fixtures/"
 EXTERNAL_PREFIXES = ("http:", "https:", "mailto:", "#")
+ASCII_PUNCT = set(string.punctuation)  # CommonMark でエスケープできる記号
 MAX_SHOWN = 200  # Finding に入れるリンク先の最大の長さ
 
 
@@ -76,9 +79,13 @@ def _parse_destination(line: str, pos: int) -> str | None:
             return None
         return line[pos + 1:end]
     depth = 0
-    start = pos
+    out: list[str] = []
     while pos < n:
         ch = line[pos]
+        if ch == "\\" and pos + 1 < n and line[pos + 1] in ASCII_PUNCT:
+            out.append(line[pos + 1])  # バックスラッシュによるエスケープ（\( など）は、記号そのものにする
+            pos += 2
+            continue
         if ch in " \t":
             break
         if ch == "(":
@@ -87,14 +94,65 @@ def _parse_destination(line: str, pos: int) -> str | None:
             if depth == 0:
                 break
             depth -= 1
+        out.append(ch)
         pos += 1
-    return line[start:pos]
+    return "".join(out)
+
+
+def _is_escaped(line: str, pos: int) -> bool:
+    """line[pos] の直前に、奇数個のバックスラッシュがあるか。"""
+    count = 0
+    while pos - 1 - count >= 0 and line[pos - 1 - count] == "\\":
+        count += 1
+    return count % 2 == 1
+
+
+def _has_opening_bracket(line: str, close: int) -> bool:
+    """close の位置の ] に対応する、エスケープされていない [ があるか。"""
+    depth = 0
+    for i in range(close - 1, -1, -1):
+        ch = line[i]
+        if ch not in "[]" or _is_escaped(line, i):
+            continue
+        if ch == "]":
+            depth += 1
+        elif depth == 0:
+            return True
+        else:
+            depth -= 1
+    return False
+
+
+def _blank_html_comments(line: str, in_comment: bool) -> tuple[str, bool]:
+    """HTML コメント（<!-- -->）を空白にする。行をまたぐコメントにも対応する。"""
+    out: list[str] = []
+    i = 0
+    n = len(line)
+    while i < n:
+        if in_comment:
+            end = line.find("-->", i)
+            if end < 0:
+                out.append(" " * (n - i))
+                return "".join(out), True
+            out.append(" " * (end + 3 - i))
+            i = end + 3
+            in_comment = False
+        else:
+            start = line.find("<!--", i)
+            if start < 0:
+                out.append(line[i:])
+                break
+            out.append(line[i:start])
+            i = start
+            in_comment = True
+    return "".join(out), in_comment
 
 
 def extract_links(text: str) -> list[tuple[int, str]]:
     """(行番号, リンク先) の一覧。コードブロックとインラインコードの中は除く。"""
     result: list[tuple[int, str]] = []
     fence: tuple[str, int] | None = None
+    in_comment = False
     for no, line in enumerate(text.replace("\r\n", "\n").replace("\r", "\n").split("\n"), start=1):
         stripped = line.lstrip(" ")
         indent = len(line) - len(stripped)
@@ -110,12 +168,15 @@ def extract_links(text: str) -> list[tuple[int, str]]:
                 continue
         if fence is not None:
             continue
-        code_free = _blank_inline_code(line)
+        code_free, in_comment = _blank_html_comments(_blank_inline_code(line), in_comment)
         pos = 0
         while True:
             at = code_free.find("](", pos)
             if at < 0:
                 break
+            if _is_escaped(code_free, at) or not _has_opening_bracket(code_free, at):
+                pos = at + 2  # 「\](」や、対応する [ のない「](」はリンクではない
+                continue
             target = _parse_destination(code_free, at + 2)
             if target is not None:
                 result.append((no, target))

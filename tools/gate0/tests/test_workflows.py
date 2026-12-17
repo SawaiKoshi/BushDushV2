@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import unittest
 
-from helpers import RepoTestCase
+from helpers import RepoTestCase, temp_dir
 from tooling import tools_dir
 from lib import Status
 from checks import workflows
@@ -68,6 +68,88 @@ class PolicyTests(unittest.TestCase):
     def test_commented_out_violation_is_ignored(self):
         self.assertEqual(self.msgs(GOOD + "# uses: actions/checkout@v4\n"), [])
 
+    # ---- 表記を変えたすり抜け（レビュー指摘 4B-1-R1 #1）。解釈できない表記は不合格 ----
+    def assert_rejected(self, text: str, word: str = "") -> None:
+        msgs = self.msgs(text)
+        self.assertTrue(msgs, "不合格になるべき")
+        if word:
+            self.assertTrue(any(word in m for m in msgs), msgs)
+
+    def test_quoted_uses_key_is_rejected(self):
+        self.assert_rejected(GOOD.replace(f"- uses: {PINNED}", '- "uses": actions/checkout@v4'))
+
+    def test_single_quoted_key_is_rejected(self):
+        self.assert_rejected(GOOD.replace("    runs-on: ubuntu-24.04", "    'runs-on': self-hosted"))
+
+    def test_flow_mapping_step_is_rejected(self):
+        self.assert_rejected(GOOD.replace(f"- uses: {PINNED}", "- {uses: actions/checkout@v4}"), "制限された書き方")
+
+    def test_flow_mapping_value_is_rejected(self):
+        self.assert_rejected(GOOD.replace("runs-on: ubuntu-24.04", "runs-on: {group: mine}"), "制限された書き方")
+
+    def test_escaped_self_hosted_is_rejected(self):
+        self.assert_rejected(GOOD.replace("runs-on: ubuntu-24.04", 'runs-on: "self\\x2dhosted"'), "エスケープ")
+
+    def test_unknown_runner_label_is_rejected(self):
+        self.assert_rejected(GOOD.replace("runs-on: ubuntu-24.04", "runs-on: my-runner"), "ホストランナー")
+
+    def test_runs_on_block_sequence_is_rejected(self):
+        self.assert_rejected(GOOD.replace("runs-on: ubuntu-24.04", "runs-on:\n      - ubuntu-24.04"), "runs-on")
+
+    def test_subscript_secrets_is_rejected(self):
+        self.assert_rejected(GOOD + "        env:\n          T: ${{ secrets['MY_TOKEN'] }}\n", "secrets")
+
+    def test_tojson_secrets_is_rejected(self):
+        self.assert_rejected(GOOD + "      - run: echo '${{ toJSON(secrets) }}'\n", "secrets")
+
+    def test_secrets_in_block_scalar_is_rejected(self):
+        self.assert_rejected(GOOD + "      - run: |\n          echo ${{ secrets.X }}\n", "secrets")
+
+    def test_secrets_inherit_is_rejected(self):
+        text = GOOD + "  call:\n    uses: ./.github/workflows/other.yml\n    secrets: inherit\n"
+        self.assert_rejected(text, "secrets")
+
+    def test_github_token_is_rejected(self):
+        self.assert_rejected(GOOD + "      - run: echo ${{ github.token }}\n", "github.token")
+
+    def test_write_all_is_rejected(self):
+        self.assert_rejected(GOOD.replace("permissions: {}", "permissions: write-all"), "permissions")
+
+    def test_scoped_write_is_rejected(self):
+        self.assert_rejected(GOOD.replace("permissions: {}", "permissions:\n  contents: write"), "contents")
+
+    def test_scoped_read_is_accepted(self):
+        self.assertEqual(self.msgs(GOOD.replace("permissions: {}", "permissions:\n  contents: read")), [])
+
+    def test_workflow_run_trigger_is_rejected(self):
+        self.assert_rejected(GOOD.replace("  pull_request:", "  workflow_run:"), "workflow_run")
+
+    def test_issue_comment_trigger_is_rejected(self):
+        self.assert_rejected(GOOD.replace("  pull_request:", "  issue_comment:"), "issue_comment")
+
+    def test_scalar_trigger_list_is_checked(self):
+        text = GOOD.replace("on:\n  pull_request:\n", "on: [push, issue_comment]\n")
+        self.assert_rejected(text, "issue_comment")
+
+    def test_anchor_and_alias_are_rejected(self):
+        self.assert_rejected(GOOD.replace("runs-on: ubuntu-24.04", "runs-on: &r ubuntu-24.04"), "制限された書き方")
+
+    def test_multiline_plain_value_is_rejected(self):
+        self.assert_rejected(GOOD.replace("runs-on: ubuntu-24.04", "runs-on: ubuntu-24.04\n      self-hosted"), "制限された書き方")
+
+    def test_tab_indent_is_rejected(self):
+        self.assert_rejected(GOOD.replace("    runs-on:", "\truns-on:"), "タブ")
+
+    def test_crlf_workflow_is_accepted(self):
+        self.assertEqual(self.msgs(GOOD.replace("\n", "\r\n")), [])
+
+    def test_repository_workflow_follows_restricted_style(self):
+        import pathlib
+        repo_wf = pathlib.Path(__file__).resolve().parents[3] / ".github" / "workflows" / "gate0.yml"
+        if not repo_wf.is_file():
+            self.skipTest("リポジトリの外で実行している")
+        self.assertEqual([f.message for f in workflows.policy_findings("gate0.yml", repo_wf.read_text(encoding="utf-8"))], [])
+
 
 class RunTests(RepoTestCase):
     def head(self, text: str) -> str:
@@ -116,7 +198,7 @@ class RunTests(RepoTestCase):
     def test_broken_tool_is_error(self):
         tools = tools_dir(self, "actionlint")
         import shutil, tempfile, pathlib
-        with tempfile.TemporaryDirectory() as tmp:
+        with temp_dir() as tmp:
             for n in ("actionlint", "actionlint.exe"):
                 if (tools / n).is_file():
                     pathlib.Path(tmp, n).write_bytes(b"not a binary")

@@ -70,13 +70,29 @@ def run_all(ctx: Context, only: set[str] | None = None) -> tuple[dict[str, Check
     return results, ok
 
 
+def safe(value: object) -> str:
+    """出力用に、制御文字（改行を含む）を \\xNN の形にする。
+
+    パスやツールのメッセージは PR の側が決められる。改行をそのまま出すと、ログの行頭に
+    ::error:: などの GitHub Actions のワークフローコマンドを書き込めてしまう。
+    """
+    out = []
+    for ch in str(value):
+        code = ord(ch)
+        if code < 0x20 or code == 0x7F or 0x80 <= code < 0xA0 or code in (0x2028, 0x2029):
+            out.append(f"\\x{code:02x}" if code < 0x100 else f"\\u{code:04x}")
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
 def render_text(results: dict[str, CheckResult], ok: bool) -> str:
     lines = []
     for check_id, r in results.items():
-        lines.append(f"[{r.status.value:5}] {check_id}  {r.note}".rstrip())
+        lines.append(f"[{r.status.value:5}] {check_id}  {safe(r.note)}".rstrip())
         for f in r.findings:
             loc = f"{f.path}:{f.line}" if f.line else f.path
-            lines.append(f"         - {loc}: {f.message}")
+            lines.append(f"         - {safe(loc)}: {safe(f.message)}")
     lines.append("gate0: " + ("PASS" if ok else "FAIL"))
     return "\n".join(lines)
 
@@ -92,7 +108,7 @@ def render_markdown(results: dict[str, CheckResult], ok: bool, ctx: Context) -> 
         "|---|---|---|---|",
     ]
     for check_id, r in results.items():
-        note = r.note.replace("|", "\\|")
+        note = safe(r.note).replace("|", "\\|").replace("<", "&lt;")
         lines.append(f"| {check_id} | {r.status.value} | {len(r.findings)} | {note} |")
     return "\n".join(lines) + "\n"
 

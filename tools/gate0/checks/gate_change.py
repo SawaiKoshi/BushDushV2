@@ -13,20 +13,30 @@ from __future__ import annotations
 import re
 
 from lib import CheckResult, Context, Finding
+from checks.pr_body import _clean_lines
 
 ID = "G0-10"
 TITLE = "品質ゲートの変更の分離"
 
 GATE_PREFIXES = (".github/", "tools/gate0/")
 GATE_FILES = {
-    ".gitleaks.toml", ".gitleaksignore", ".gitattributes", ".claude/settings.json",
+    ".gitleaks.toml", ".gitleaksignore", ".lfsconfig", ".claude/settings.json",
     "CODEOWNERS", "docs/CODEOWNERS",
 }
-DECLARATION = re.compile(r"^[ \t]*[-*]?[ \t]*品質ゲートの変更[ \t]*[:：][ \t]*あり[ \t]*$", re.MULTILINE)
+# どの階層にあっても品質ゲートとして扱うファイル名（下位フォルダの .gitattributes も LFS の判定を変える）
+GATE_NAMES = {".gitattributes"}
+# 1 行全体が宣言であること。行頭の箇条書きの記号は 1 つまで（正規表現が二乗の時間にならない形）
+DECLARATION = re.compile(r"[ \t]*(?:[-*][ \t]*)?品質ゲートの変更[ \t]*[:：][ \t]*あり[ \t]*")
+MAX_BODY = 65536  # GitHub の PR 本文の上限（文字）
 
 
 def is_gate(path: str) -> bool:
-    return path in GATE_FILES or path.startswith(GATE_PREFIXES)
+    return path in GATE_FILES or path.startswith(GATE_PREFIXES) or path.rsplit("/", 1)[-1] in GATE_NAMES
+
+
+def has_declaration(body: str) -> bool:
+    """表示される行（HTML コメントとコードブロックの外）に宣言があるか。改行コードは CRLF も LF も同じに扱う。"""
+    return any(not in_fence and DECLARATION.fullmatch(line) for line, in_fence in _clean_lines(body))
 
 
 def is_doc(path: str) -> bool:
@@ -56,6 +66,8 @@ def run(ctx: Context) -> CheckResult:
             findings.append(Finding("PR body", "PR 本文を読めないので、品質ゲートの変更の宣言を確かめられない"))
         else:
             note += "。PR 本文がないので宣言は確かめていない"
-    elif not DECLARATION.search(body):
+    elif len(body) > MAX_BODY:
+        findings.append(Finding("PR body", f"PR 本文が長すぎる（{MAX_BODY} 文字まで）"))
+    elif not has_declaration(body):
         findings.append(Finding("PR body", "品質ゲートを変えているが、PR 本文に「品質ゲートの変更: あり」の行がない"))
     return CheckResult.from_findings(findings, note)

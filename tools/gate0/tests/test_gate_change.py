@@ -87,6 +87,68 @@ class RunTests(RepoTestCase):
         r = gate_change.run(self.ctx(head, "（例: 品質ゲートの変更: あり と書く）"))
         self.assertEqual(r.status, Status.FAIL)
 
+    # ---- レビュー指摘への対応（4B-1-R1） ----
+    def gate_head(self):
+        self.repo.write("tools/gate0/x.py", "x\n")
+        return self.repo.commit()
+
+    def test_crlf_declaration_passes(self):
+        body = "## 1. 目的と背景\r\n\r\n品質ゲートの変更: あり\r\n\r\n## 2. 変更内容\r\n"
+        self.assertEqual(gate_change.run(self.ctx(self.gate_head(), body)).status, Status.PASS)
+
+    def test_declaration_in_html_comment_fails(self):
+        body = "<!--\n品質ゲートの変更: あり\n-->\n品質ゲートの変更: なし\n"
+        self.assertEqual(gate_change.run(self.ctx(self.gate_head(), body)).status, Status.FAIL)
+
+    def test_declaration_in_code_block_fails(self):
+        body = "```\n品質ゲートの変更: あり\n```\n"
+        self.assertEqual(gate_change.run(self.ctx(self.gate_head(), body)).status, Status.FAIL)
+
+    def test_bulleted_declaration_passes(self):
+        self.assertEqual(gate_change.run(self.ctx(self.gate_head(), "- 品質ゲートの変更：あり\n")).status, Status.PASS)
+
+    def test_long_whitespace_body_is_fast_and_fails(self):
+        import time
+        body = " " * 60000 + "x"
+        start = time.monotonic()
+        r = gate_change.run(self.ctx(self.gate_head(), body))
+        self.assertLess(time.monotonic() - start, 2.0)
+        self.assertEqual(r.status, Status.FAIL)
+
+    def test_too_long_body_fails(self):
+        body = "品質ゲートの変更: あり\n" + "x" * 70000
+        self.assertEqual(gate_change.run(self.ctx(self.gate_head(), body)).status, Status.FAIL)
+
+    def test_nested_gitattributes_is_gate(self):
+        self.assertTrue(gate_change.is_gate("Assets/.gitattributes"))
+        self.repo.write("Assets/.gitattributes", "*.png filter=lfs diff=lfs merge=lfs -text\n")
+        self.repo.write("Assets/a.cs", "x\n")
+        head = self.repo.commit()
+        r = gate_change.run(self.ctx(head, ""))
+        self.assertEqual(r.status, Status.FAIL)
+        self.assertIn("Assets/a.cs", [f.path for f in r.findings])
+
+    def test_main_advancing_does_not_count_as_pr_change(self):
+        # PR の作成後に main で品質ゲートが変わっても、PR 自身の変更（README だけ）では不合格にしない
+        self.repo.git("checkout", "-q", "-b", "pr")
+        self.repo.write("README.md", "pr\n")
+        head = self.repo.commit("pr")
+        self.repo.git("checkout", "-q", "main")
+        self.repo.write("tools/gate0/x.py", "changed on main\n")
+        main_tip = self.repo.commit("main advances")
+        ctx = self.repo.context(main_tip, head, mode="ci", event=pr_event(""))
+        self.assertEqual(ctx.changed_files(), ["README.md"])
+        self.assertEqual(gate_change.run(ctx).status, Status.PASS)
+
+    def test_unrelated_histories_is_error(self):
+        self.repo.git("checkout", "-q", "--orphan", "other")
+        self.repo.write("tools/gate0/x.py", "x\n")
+        head = self.repo.commit("orphan")
+        from gate0 import run_one
+        r = run_one("checks.gate_change", self.ctx(head, DECLARED))
+        self.assertIn("merge-base", r.note + " ".join(f.message for f in r.findings))
+        self.assertEqual(r.status, Status.ERROR)
+
     def test_no_base_is_skipped(self):
         self.assertEqual(gate_change.run(self.repo.context(None, self.base)).status, Status.SKIP)
 

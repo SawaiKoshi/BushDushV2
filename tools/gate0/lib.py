@@ -123,9 +123,21 @@ class Context:
             raise GitError("base が指定されていない（差分の検査には base が必要）")
         return self.base
 
-    def changed_files(self, diff_filter: str | None = None) -> list[str]:
-        """base..head で変わったファイル（リネームは新旧の両方を含める）。"""
+    def merge_base(self) -> str:
+        """base と head の分岐点。PR の作成後に main が進んでも、PR 自身の変更だけを比べるために使う。"""
         base = self.require_base()
+        out = self.git("merge-base", base, self.head).strip()
+        if not is_full_sha(out):
+            raise GitError("base と head の分岐点（merge-base）を求められない")
+        return out
+
+    def changed_files(self, diff_filter: str | None = None) -> list[str]:
+        """分岐点（merge-base）から head までに変わったファイル（リネームは新旧の両方を含める）。
+
+        git diff base...head と同じ。base の先端と直接比べると、PR の作成後に main で変わった
+        ファイルまで「PR の変更」に数えてしまう。
+        """
+        base = self.merge_base()
         args = ["diff", "--name-status", "-z", "--no-renames" if diff_filter else "-M"]
         if diff_filter:
             args.append(f"--diff-filter={diff_filter}")

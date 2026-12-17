@@ -9,6 +9,7 @@ import zipfile
 from pathlib import Path
 
 import helpers  # noqa: F401  sys.path を設定する
+from helpers import temp_dir
 import fetch_tools
 from fetch_tools import FetchError
 
@@ -33,7 +34,7 @@ def make_zip(members: dict[str, bytes]) -> bytes:
 
 class FetchTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = temp_dir()
         self.addCleanup(self.tmp.cleanup)
         self.dir = Path(self.tmp.name)
         self.archives = self.dir / "archives"

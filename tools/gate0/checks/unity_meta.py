@@ -93,8 +93,8 @@ def run(ctx: Context) -> CheckResult:
         if path[:-5] not in assets:
             findings.append(Finding(path, "対応するファイルもフォルダもありません。孤立した .meta を修正してください。"))
         lines = data.splitlines()
-        candidates = [line for line in lines if re.match(rb"\s*guid\s*:", line)]
-        if len(candidates) != 1 or re.fullmatch(rb"guid: [0-9a-f]{32}", candidates[0]) is None:
+        candidates = [line for line in lines if re.match(rb"guid\s*:", line)]  # 最上位（字下げなし）の guid だけ
+        if len(candidates) != 1 or re.fullmatch(rb"guid: [0-9a-f]{32}", candidates[0]) is None or candidates[0] == b"guid: " + b"0" * 32:
             findings.append(Finding(path, "guid: に小文字の 16 進数 32 桁を記載した行が必要です。Unity の .meta を確認してください。"))
         else:
             guids.setdefault(candidates[0][6:], []).append(path)

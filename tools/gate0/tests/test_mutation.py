@@ -4,12 +4,15 @@
 - 「常に合格」にしたのにテストが全部通るなら、異常系のテストが検査を確かめていない。
 - 「常に不合格」にしたのにテストが全部通るなら、正常系のテストが検査を確かめていない。
 どちらの場合も、このテストが失敗する。
+変異では、本来の run の結果の補足（note）を残し、結果（status）と問題の一覧（findings）だけを差し替える。
+補足の文言の確認だけで変異が見つかってしまい、結果を確かめるテストの不足を見逃すことを防ぐため。
 
 限界: PR の側で、検査とテストの両方を同時に書き換えれば、この自己テストもすり抜けられる。
 そのため、CI では base の側（信頼できる側）の検査も実行する（docs/harness/gate0.md）。
 """
 from __future__ import annotations
 
+import dataclasses
 import importlib
 import io
 import os
@@ -18,7 +21,7 @@ from unittest import mock
 
 import helpers  # noqa: F401
 import gate0
-from lib import CheckResult, Finding
+from lib import Finding, Status
 
 # 検査のモジュール名 → そのテストのモジュール名
 TARGETS = {module.split(".", 1)[1]: f"test_{module.split('.', 1)[1]}" for _, module in gate0.CHECKS}
@@ -33,9 +36,14 @@ def run_suite(test_module: str, failfast: bool = True):
 class MutationTests(unittest.TestCase):
     """差し替える前のテストが合格することは、通常のテストの実行で確かめる（ここでは繰り返さない）。"""
 
-    def check_mutant(self, name: str, stub_result: CheckResult, label: str):
+    def check_mutant(self, name: str, status: Status, findings: list[Finding], label: str):
         module = importlib.import_module(f"checks.{name}")
-        with mock.patch.object(module, "run", lambda ctx: stub_result):
+        real = module.run
+
+        def mutant(ctx):
+            return dataclasses.replace(real(ctx), status=status, findings=list(findings))
+
+        with mock.patch.object(module, "run", mutant):
             mutated = run_suite(TARGETS[name])
         if mutated.failures or mutated.errors:
             return
@@ -47,12 +55,12 @@ class MutationTests(unittest.TestCase):
     def test_always_pass_is_detected(self):
         for name in TARGETS:
             with self.subTest(check=name):
-                self.check_mutant(name, CheckResult.passed("mutant"), "常に合格")
+                self.check_mutant(name, Status.PASS, [], "常に合格")
 
     def test_always_fail_is_detected(self):
         for name in TARGETS:
             with self.subTest(check=name):
-                self.check_mutant(name, CheckResult.from_findings([Finding("x", "mutant")]), "常に不合格")
+                self.check_mutant(name, Status.FAIL, [Finding("x", "mutant")], "常に不合格")
 
     def test_every_check_has_a_test_module(self):
         for name, test_module in TARGETS.items():

@@ -1,7 +1,7 @@
 """G0-2: 秘密情報の検査（gitleaks）。
 
 - base..head のすべてのコミットを検査する（途中のコミットで入れて、後で消した秘密情報も見つけるため。
-  公開リポジトリでは、消しても履歴に残る）。
+  公開リポジトリでは、消しても履歴に残る）。merge コミットは、最初の親との差分を検査する。
 - 信頼できる側の設定（tools/gate0/gitleaks.toml）を --config で渡し、検査するリポジトリの
   .gitleaks.toml と .gitleaksignore は使わない。コード中の gitleaks:allow のコメントも無視する。
 - 結果の表示では、秘密情報の値を伏せる（--redact）。
@@ -31,13 +31,20 @@ def run(ctx: Context) -> CheckResult:
         return CheckResult.skipped("gitleaks が見つからない")
     if not CONFIG.is_file():
         return CheckResult.error("gitleaks の設定ファイルがない")
+    git_dir = ctx.git("rev-parse", "--absolute-git-dir").strip()
+    if not git_dir or Path(git_dir, ".gitleaksignore").exists():
+        return CheckResult.error(".git のフォルダを特定できないか、その中に .gitleaksignore がある")
     with tempfile.TemporaryDirectory() as tmp:
         report = Path(tmp) / "report.json"
         empty_ignore_dir = Path(tmp) / "no-ignore"
         empty_ignore_dir.mkdir()
         cmd = [
-            str(tool), "git", str(ctx.repo),
-            "--log-opts", f"{ctx.base}..{ctx.head}",
+            # 作業ツリーではなく .git のフォルダを渡す。gitleaks は、--gitleaks-ignore-path とは別に、
+            # 検査対象のフォルダの .gitleaksignore も読む。作業ツリーには PR の側のファイルがあるので使わない。
+            str(tool), "git", git_dir,
+            # merge コミットも、最初の親との差分を検査する（競合の解消などで merge にだけ入れた値を見逃さない）。
+            # 最初の親にない行はすべて差分に出るので、merge が持ち込んだ値はどの親から来ても検査される。
+            "--log-opts", f"--diff-merges=first-parent {ctx.base}..{ctx.head}",
             "--config", str(CONFIG),
             "--gitleaks-ignore-path", str(empty_ignore_dir),
             "--ignore-gitleaks-allow",

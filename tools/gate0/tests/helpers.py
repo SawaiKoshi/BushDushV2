@@ -22,12 +22,17 @@ from lib import Context  # noqa: E402
 NOREPLY = "12345678+example-user@users.noreply.github.com"
 
 
+def temp_dir() -> tempfile.TemporaryDirectory:
+    """一時フォルダ。GATE0_TMP があれば、その下に作る（書き込める場所が限られる環境のため）。"""
+    root = os.environ.get("GATE0_TMP")
+    if root:
+        Path(root).mkdir(parents=True, exist_ok=True)
+    return tempfile.TemporaryDirectory(dir=root)
+
+
 class TempRepo:
     def __init__(self) -> None:
-        root = os.environ.get("GATE0_TMP")
-        if root:
-            Path(root).mkdir(parents=True, exist_ok=True)
-        self._tmp = tempfile.TemporaryDirectory(dir=root)
+        self._tmp = temp_dir()
         self.path = Path(self._tmp.name)
         self.git("init", "-q", "-b", "main")
         # git config を 2 回呼ぶ代わりに、設定ファイルに直接追記する（プロセスの起動を減らして速くする）

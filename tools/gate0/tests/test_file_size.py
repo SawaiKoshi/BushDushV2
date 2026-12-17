@@ -64,13 +64,57 @@ class FileSizeTests(RepoTestCase):
         with patch.object(file_size, "SOFT_LIMIT", 30):
             self.assertEqual(Status.PASS, file_size.run(self.context()).status)
 
-    def test_lfs_pointer_1024_and_1025_byte_boundary(self):
+    def test_lfs_pointer_with_trailing_data_fails_at_1024_and_1025_bytes(self):
+        # 以前は 1024 バイト以下で先頭が合えば合格にしていた（レビュー指摘 4B-1-R1 Codex #3）。書式の外の末尾は不合格
         self.repo.write(".gitattributes", "*.bin filter=lfs\n")
-        for size, expected in ((1024, Status.PASS), (1025, Status.FAIL)):
+        for size in (len(POINTER) + 1, 1024, 1025):
             with self.subTest(size=size):
                 self.repo.write("data.bin", POINTER + b"x" * (size - len(POINTER)))
                 result = file_size.run(self.context())
-                self.assertEqual(expected, result.status)
+                self.assertEqual(Status.FAIL, result.status)
+
+    def test_malformed_lfs_pointers_fail(self):
+        self.repo.write(".gitattributes", "*.bin filter=lfs\n")
+        version = b"version https://git-lfs.github.com/spec/v1\n"
+        oid = b"oid sha256:" + b"0" * 64 + b"\n"
+        for content in (version, version + oid, version + b"size 1\n",
+                        version + b"oid sha256:" + b"0" * 63 + b"\nsize 1\n",
+                        version + b"oid sha256:" + b"G" * 64 + b"\nsize 1\n",
+                        version + oid + b"size 01\n", version + oid + b"size -1\n",
+                        version + oid + b"size 1", POINTER.replace(b"\n", b"\r\n")):
+            with self.subTest(content=content):
+                self.repo.write("data.bin", content)
+                result = file_size.run(self.context())
+                self.assertEqual(Status.FAIL, result.status)
+                self.assertTrue(any("ポインタ" in f.message for f in result.findings))
+
+    def test_attribute_change_checks_existing_files(self):
+        # 既存の実体ファイルを、属性の変更だけで LFS の対象にする（レビュー指摘 4B-1-R1 Codex #4）
+        self.repo.write("Assets/tex.bin", b"raw texture data")
+        self.base = self.repo.commit()
+        self.repo.write("Assets/.gitattributes", "*.bin filter=lfs\n")
+        result = file_size.run(self.context())
+        self.assertEqual(Status.FAIL, result.status)
+        self.assertEqual(["Assets/tex.bin"], [f.path for f in result.findings])
+        self.assertIn("全ファイル", result.note)
+
+    def test_large_blob_in_intermediate_commit_fails(self):
+        # 途中のコミットで入れて、後で消した大きな blob（レビュー指摘 4B-1-R1 Claude #8）
+        self.repo.write("big.bin", b"x" * 31)
+        self.repo.commit("add big")
+        self.repo.remove("big.bin")
+        with patch.object(file_size, "SOFT_LIMIT", 30):
+            result = file_size.run(self.context())
+        self.assertEqual(Status.FAIL, result.status)
+        self.assertTrue(any(f.path == "big.bin" and "途中のコミット" in f.message for f in result.findings))
+
+    def test_large_blob_replaced_by_small_one_fails(self):
+        self.repo.write("data.bin", b"x" * 31)
+        self.repo.commit("big")
+        self.repo.write("data.bin", b"small")
+        with patch.object(file_size, "SOFT_LIMIT", 30):
+            result = file_size.run(self.context())
+        self.assertEqual(Status.FAIL, result.status)
 
     def test_lfs_raw_empty_and_wrong_prefix_fail(self):
         self.repo.write(".gitattributes", "*.bin filter=lfs\n")

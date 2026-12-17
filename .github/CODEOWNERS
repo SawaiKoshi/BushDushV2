@@ -3,5 +3,6 @@
 # 現在は PR の作成者もオーナーの認証なので、自分の PR は承認できない（docs/harness/gate0.md）。
 /.github/                @SawaiKoshi
 /tools/gate0/            @SawaiKoshi
-/.gitattributes          @SawaiKoshi
+.gitattributes           @SawaiKoshi
+/.lfsconfig              @SawaiKoshi
 /.claude/settings.json   @SawaiKoshi

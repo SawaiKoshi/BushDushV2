@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import unittest
 
-from helpers import RepoTestCase
+from helpers import RepoTestCase, temp_dir
 from tooling import tools_dir
 from lib import Status
 from checks import secrets
@@ -63,10 +63,48 @@ class SecretsTests(RepoTestCase):
         head = self.repo.commit()
         self.assertEqual(secrets.run(self.repo.context(self.base, head, tools_dir=tools)).status, Status.FAIL)
 
+    def test_secret_only_in_merge_commit_fails(self):
+        # 秘密情報を、merge コミット（競合の解消など）にだけ入れる。ほかのコミットには入っていない
+        tools = tools_dir(self, "gitleaks")
+        self.repo.git("checkout", "-q", "-b", "pr")
+        self.repo.write("a.txt", "pr\n")
+        self.repo.commit("pr")
+        self.repo.git("checkout", "-q", "main")
+        self.repo.write("b.txt", "main\n")
+        self.repo.commit("main")
+        self.repo.git("checkout", "-q", "pr")
+        self.repo.git("merge", "-q", "--no-ff", "--no-commit", "main")
+        self.repo.write("config.txt", f"token = {fake_github_token()}\n")
+        head = self.repo.commit("merge main into pr")
+        self.assertEqual(len(self.repo.git("rev-list", "--parents", "-1", head).split()), 3, "merge コミットであること")
+        r = secrets.run(self.repo.context(self.base, head, tools_dir=tools))
+        self.assertEqual(r.status, Status.FAIL, r.note)
+
+    def test_pr_side_valid_fingerprint_ignore_is_ignored(self):
+        # .gitleaksignore に「正しい書式の指紋」を書いても、PR の側の除外は効かない
+        import subprocess
+        tools = tools_dir(self, "gitleaks")
+        self.repo.write("config.txt", f"token = {fake_github_token()}\n")
+        leak_commit = self.repo.commit("add")
+        first = secrets.run(self.repo.context(self.base, leak_commit, tools_dir=tools))
+        self.assertEqual(first.status, Status.FAIL)
+        rule = first.findings[0].message.split("ルール ")[1].split("（")[0]
+        self.repo.write(".gitleaksignore", f"{leak_commit}:config.txt:{rule}:1\n")
+        head = self.repo.commit("ignore")
+        # 指紋が正しいこと: リポジトリの ignore を読ませると、0 件になる
+        exe = next(p for p in (tools / "gitleaks", tools / "gitleaks.exe") if p.is_file())
+        proc = subprocess.run(
+            [str(exe), "git", str(self.repo.path), "--log-opts", f"{self.base}..{head}", "--config", str(secrets.CONFIG),
+             "--gitleaks-ignore-path", str(self.repo.path), "--no-banner", "--log-level", "error", "--exit-code", "3"],
+            capture_output=True, check=False, timeout=120,
+        )
+        self.assertEqual(proc.returncode, 0, "指紋が正しくない（このテストの前提が崩れている）")
+        self.assertEqual(secrets.run(self.repo.context(self.base, head, tools_dir=tools)).status, Status.FAIL)
+
     def test_broken_tool_is_error(self):
         tools = tools_dir(self, "gitleaks")
         import pathlib, tempfile
-        with tempfile.TemporaryDirectory() as tmp:
+        with temp_dir() as tmp:
             for n in ("gitleaks", "gitleaks.exe"):
                 if (tools / n).is_file():
                     pathlib.Path(tmp, n).write_bytes(b"not a binary")

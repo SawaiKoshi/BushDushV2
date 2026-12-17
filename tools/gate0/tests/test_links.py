@@ -218,6 +218,34 @@ class UnitTests(unittest.TestCase):
     def test_extract_links(self):
         self.assertEqual(links.extract_links("[a](x.md) ![b](y.png \"t\")\n"), [(1, "x.md"), (1, "y.png")])
 
+    # ---- 誤検出の修正（レビュー指摘 4B-1-R1 Codex #8） ----
+    def test_bracket_paren_without_opening_bracket_is_not_link(self):
+        self.assertEqual(links.extract_links("配列 a] (b) と x](y.md)\n"), [])
+
+    def test_escaped_bracket_is_not_link(self):
+        self.assertEqual(links.extract_links("\\[a\\](x.md)\n"), [])
+
+    def test_escaped_parens_in_destination_are_unescaped(self):
+        self.assertEqual(links.extract_links("[a](file\\(1\\).md)\n"), [(1, "file(1).md")])
+
+    def test_nested_brackets_in_text(self):
+        self.assertEqual(links.extract_links("[a [b] c](x.md)\n"), [(1, "x.md")])
+
+    def test_html_comment_is_skipped_across_lines(self):
+        text = "<!-- [a](missing.md)\n[b](missing2.md) -->\n[c](x.md)\n"
+        self.assertEqual(links.extract_links(text), [(3, "x.md")])
+
+
+class EscapedLinkRunTests(LinksBase):
+    def test_escaped_parens_to_existing_file_pass(self):
+        self.assertPasses({"a.md": "[x](file\\(1\\).md)\n", "file(1).md": "x\n"})
+
+    def test_escaped_parens_to_missing_file_fail(self):
+        self.assertFailsWith({"a.md": "[x](file\\(2\\).md)\n", "file(1).md": "x\n"}, "file(2).md")
+
+    def test_link_after_comment_still_checked(self):
+        self.assertFailsWith({"a.md": "<!-- note -->[x](missing.md)\n"}, "missing.md")
+
 
 if __name__ == "__main__":
     unittest.main()

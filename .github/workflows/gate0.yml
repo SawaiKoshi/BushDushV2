@@ -11,6 +11,7 @@ name: gate0
 
 on:
   pull_request:
+    branches: [main]
     types: [opened, synchronize, reopened, edited, ready_for_review]
 
 permissions: {}
@@ -30,6 +31,7 @@ jobs:
       REPO_URL: https://github.com/${{ github.repository }}.git
       PYTHONDONTWRITEBYTECODE: "1"
       PYTHONIOENCODING: utf-8
+      GIT_LFS_SKIP_SMUDGE: "1"
     steps:
       - name: base と head を取得する（認証なし）
         run: |
@@ -39,7 +41,7 @@ jobs:
           git -C repo fetch -q --no-tags origin "$BASE_SHA" "$HEAD_SHA"
           git -C repo cat-file -e "$BASE_SHA^{commit}"
           git -C repo cat-file -e "$HEAD_SHA^{commit}"
-          git -C repo -c advice.detachedHead=false checkout -q --detach "$HEAD_SHA"
+          git -C repo -c advice.detachedHead=false -c filter.lfs.smudge= -c filter.lfs.process= -c filter.lfs.required=false checkout -q --detach "$HEAD_SHA"
           git -C repo log -1 --format='head: %H'
 
       - name: 信頼できる側（base）の Gate 0 を取り出す
@@ -51,7 +53,7 @@ jobs:
             echo "trusted source: base $BASE_SHA"
           else
             git -C repo archive "$HEAD_SHA" tools/gate0 | tar -x -C "$RUNNER_TEMP/trusted"
-            echo "::warning::base に Gate 0 がないので、PR の側の Gate 0 を使う（最初の導入の PR だけ）"
+            echo "::warning::base に Gate 0 がないので、PR の側の Gate 0 を使う（main に Gate 0 を入れる最初の PR だけで起きる想定）"
           fi
 
       - name: 外部ツールを取得する（バージョンと SHA-256 を固定）
@@ -80,8 +82,9 @@ jobs:
           GATE0_TMP: ${{ runner.temp }}/gate0-tmp-pr
         run: |
           set -euo pipefail
-          if [ -d repo/tools/gate0/tests ]; then
-            python3 -m unittest discover -s repo/tools/gate0/tests
-          else
-            echo "PR の側に Gate 0 の自己テストがない"
+          if [ ! -d repo/tools/gate0/tests ]; then
+            echo "::error::PR の側に Gate 0 の自己テストがない（自己テストを消す変更は不合格）"
+            exit 1
           fi
+          # テストが 0 件のときも不合格にする（Python 3.12 以降の unittest は終了コード 5 を返す）
+          python3 -m unittest discover -s repo/tools/gate0/tests

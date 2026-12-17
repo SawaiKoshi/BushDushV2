@@ -71,6 +71,18 @@ class UnityMetaTests(RepoTestCase):
                 self.assertEqual(Status.FAIL, result.status)
                 self.assertTrue(any("32 桁" in f.message for f in result.findings))
 
+    def test_all_zero_guid_fails(self):
+        self.repo.write("Assets/test.txt", "asset")
+        self.repo.write("Assets/test.txt.meta", "fileFormatVersion: 2\nguid: " + "0" * 32 + "\n")
+        self.assertEqual(Status.FAIL, self.run_check().status)
+
+    def test_nested_indented_guid_is_not_a_candidate(self):
+        # importer の設定の中にある字下げした guid: は、.meta 自身の GUID ではない（レビュー指摘 4B-1-R1 Claude #13）
+        self.repo.write("Assets/test.txt", "asset")
+        self.repo.write("Assets/test.txt.meta", "fileFormatVersion: 2\nguid: 0123456789abcdef0123456789abcdef\n"
+                        "Importer:\n  externalObjects:\n    guid: fedcba9876543210fedcba9876543210\n")
+        self.assertEqual(Status.PASS, self.run_check().status)
+
     def test_crlf_and_no_final_newline_guid_pass(self):
         self.repo.write("Assets/test.txt", "asset")
         self.repo.write("Assets/test.txt.meta", b"fileFormatVersion: 2\r\nguid: 0123456789abcdef0123456789abcdef")

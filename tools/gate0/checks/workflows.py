@@ -4,13 +4,18 @@
    - 検査するのは head のコミットにあるワークフローのファイルだけ。一時フォルダに書き出して検査するので、
      PR の側に置かれた actionlint の設定ファイルは使われない。
    - shellcheck と pyflakes との連携は使わない（実行環境によって結果が変わらないようにするため）。
-2. CI の安全性の方針（AGENTS.md と ADR-0008）を、行単位の検査で確かめる。
-   - pull_request_target を使わない
-   - 外部の Action は、完全なコミット SHA（40 文字）で固定する
-   - セルフホストランナーを使わない（runs-on に self-hosted や式を使わない）
-   - ワークフローの最上位で permissions を宣言する
-   - secrets を参照しない（CI に認証情報を渡さない）
-   行単位の検査は簡易なもので、YAML を完全には解釈しない。actionlint と組み合わせて使う。
+2. CI の安全性の方針（AGENTS.md と ADR-0008）を、構造を読んで確かめる。
+   - YAML の表記を、次の「制限された書き方」に限る。解釈できない表記は、それだけで不合格にする
+     （引用符つきのキー、フロー形式の対応表、アンカーと別名、タグ、エスケープを含む二重引用符、
+     複数行にまたがる値など）。こうすることで、表記を変えて検査をすり抜ける道をふさぐ。
+     例外として、`{}` と、英数字だけを並べた `[a, b]` は使える。
+   - トリガーは許可リスト（pull_request、push、workflow_dispatch、schedule、merge_group）に限る。
+     pull_request_target、workflow_run、issue_comment などは使わない。
+   - 外部の Action と再利用ワークフローは、完全なコミット SHA（40 文字）で固定する。
+   - runs-on は GitHub ホストランナーのラベル（ubuntu-*、windows-*、macos-*）だけにする。
+     セルフホストランナー、式、グループの指定は使わない。
+   - ワークフローの最上位で permissions を宣言する。write と write-all は使わない。
+   - secrets と github.token を参照しない（CI に認証情報を渡さない。secrets: inherit も含む）。
 """
 from __future__ import annotations
 
@@ -18,6 +23,7 @@ import json
 import re
 import subprocess
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 
 from lib import CheckResult, Context, Finding
@@ -29,8 +35,30 @@ TITLE = "GitHub Actions のワークフロー"
 WORKFLOW_DIR = ".github/workflows/"
 SHA_PIN = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(/[A-Za-z0-9_./-]+)?@[0-9a-f]{40}$")
 DOCKER_PIN = re.compile(r"^docker://[^@\s]+@sha256:[0-9a-f]{64}$")
-USES = re.compile(r"^\s*(?:-\s+)?uses\s*:\s*(.*?)\s*$")
-RUNS_ON = re.compile(r"^\s*(?:-\s+)?runs-on\s*:\s*(.*?)\s*$")
+HOSTED_LABEL = re.compile(r"^(ubuntu|windows|macos)-[0-9a-z.-]+$")
+ALLOWED_TRIGGERS = {"pull_request", "push", "workflow_dispatch", "schedule", "merge_group"}
+PERMISSION_LEVELS = {"read", "none"}
+CREDENTIAL_REF = re.compile(r"\bsecrets\b|\bgithub\s*\.\s*token\b|\bgithub\s*\[\s*'token'\s*\]", re.IGNORECASE)
+
+KEY = re.compile(r"^([A-Za-z0-9_-]+):(?:[ ]+(.*))?$")
+BLOCK_INDICATOR = re.compile(r"^[|>][-+]?[1-9]?$")
+FLOW_WORDS = re.compile(r"^\[\s*(?:[A-Za-z0-9_.-]+\s*(?:,\s*[A-Za-z0-9_.-]+\s*)*)?\]$")
+PLAIN_FORBIDDEN_START = tuple("&*!?|>%@`{[,#\"'")
+
+
+@dataclass
+class Entry:
+    path: tuple[str, ...]   # 親のキーの並び。シーケンスの要素は "[]"
+    key: str | None         # シーケンスの要素がスカラーのときは None
+    value: str | None       # None は「子を持つ」（対応表かシーケンス）。ブロックスカラーは本文
+    line: int
+
+
+class Unparsable(Exception):
+    def __init__(self, line: int, reason: str):
+        super().__init__(reason)
+        self.line = line
+        self.reason = reason
 
 
 def workflow_files(ctx: Context) -> list[str]:
@@ -40,47 +68,181 @@ def workflow_files(ctx: Context) -> list[str]:
     ]
 
 
-def strip_comment(line: str) -> str:
-    """行末のコメントを除く（簡易。引用符の中の # は考えない）。"""
-    if line.lstrip().startswith("#"):
+def parse_scalar(text: str, no: int) -> str:
+    """1 行の値を読み、行末のコメントを除いて返す。制限から外れた表記は Unparsable。"""
+    text = text.strip()
+    if not text or text.startswith("#"):
         return ""
-    return re.split(r"\s#", line, maxsplit=1)[0]
+    if text[0] == '"':
+        end = text.find('"', 1)
+        if end < 0:
+            raise Unparsable(no, "二重引用符が同じ行で閉じていない")
+        inner, rest = text[1:end], text[end + 1:]
+        if "\\" in inner:
+            raise Unparsable(no, "二重引用符の中のエスケープ（\\）は使えない")
+    elif text[0] == "'":
+        i, buf = 1, []
+        while True:
+            j = text.find("'", i)
+            if j < 0:
+                raise Unparsable(no, "単一引用符が同じ行で閉じていない")
+            if text[j + 1:j + 2] == "'":
+                buf.append(text[i:j] + "'")
+                i = j + 2
+                continue
+            buf.append(text[i:j])
+            inner, rest = "".join(buf), text[j + 1:]
+            break
+    else:
+        m = re.search(r"\s#", text)
+        value = (text[:m.start()] if m else text).rstrip()
+        if value == "{}" or FLOW_WORDS.match(value):
+            return value
+        if value.startswith(PLAIN_FORBIDDEN_START) or value.startswith(("- ", "-\t")) or value == "-":
+            raise Unparsable(no, f"この表記は使えない（フロー形式、アンカー、タグなど）: {value[:40]}")
+        if re.search(r":(\s|$)", value):
+            raise Unparsable(no, "値の中に「: 」がある（引用符で囲む）")
+        return value
+    if rest.strip() and not re.match(r"^\s+#", rest):
+        raise Unparsable(no, "引用符の後に余分な文字がある")
+    return inner
 
 
-def unquote(value: str) -> str:
-    value = value.strip()
-    if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
-        return value[1:-1]
-    return value
+def parse(text: str) -> list[Entry]:
+    """制限された書き方の YAML を読み、キーと値の一覧にする。"""
+    entries: list[Entry] = []
+    stack: list[tuple[int, str]] = []  # (字下げ, キー)
+    block: tuple[int, Entry, list[str]] | None = None
+    lines = text.replace("\r\n", "\n").split("\n")
+    for no, raw in enumerate(lines, start=1):
+        if block is not None:
+            indent0, entry, buf = block
+            stripped = raw.lstrip(" ")
+            if not stripped.strip() or len(raw) - len(stripped) > indent0:
+                buf.append(raw)
+                continue
+            entry.value = "\n".join(buf)
+            block = None
+        if "\t" in raw[: len(raw) - len(raw.lstrip(" \t"))]:
+            raise Unparsable(no, "字下げにタブは使えない")
+        stripped = raw.lstrip(" ")
+        if not stripped.strip() or stripped.startswith("#"):
+            continue
+        indent = len(raw) - len(stripped)
+        content = stripped.rstrip()
+        is_item = content == "-" or content.startswith("- ")
+        if is_item:
+            rest = content[1:]
+            content = rest.lstrip(" ")
+            key_indent = indent + 1 + (len(rest) - len(content))
+            while stack and stack[-1][0] >= indent:
+                stack.pop()
+            if not stack:
+                raise Unparsable(no, "最上位のシーケンスは使えない")
+            if not content:
+                raise Unparsable(no, "中身のない「-」は使えない")
+            if content == "-" or content.startswith("- "):
+                raise Unparsable(no, "入れ子のシーケンスを 1 行に書けない")
+            stack.append((indent, "[]"))
+        else:
+            key_indent = indent
+            while stack and stack[-1][0] >= indent:
+                stack.pop()
+        path = tuple(k for _, k in stack)
+        m = KEY.match(content) if not content.startswith(("'", '"')) else None
+        if m is None:
+            if not is_item:
+                raise Unparsable(no, "解釈できない行（引用符つきのキー、複数行にまたがる値、フロー形式は使えない）")
+            if content.startswith(("'", '"')) and re.search(r"""["']\s*:(\s|$)""", content):
+                raise Unparsable(no, "キーは英数字、_、- だけで、引用符なしで書く")
+            entries.append(Entry(path, None, parse_scalar(content, no), no))
+            continue
+        key, value_text = m.group(1), m.group(2) or ""
+        bare = value_text.strip()
+        if bare.startswith("#"):
+            bare = ""
+        if not bare:
+            entries.append(Entry(path, key, None, no))
+            stack.append((key_indent, key))
+        else:
+            head = re.split(r"\s#", bare, maxsplit=1)[0].strip()
+            if BLOCK_INDICATOR.match(head):
+                entry = Entry(path, key, "", no)
+                entries.append(entry)
+                block = (key_indent, entry, [])
+            else:
+                entries.append(Entry(path, key, parse_scalar(bare, no), no))
+    if block is not None:
+        block[1].value = "\n".join(block[2])
+    return entries
+
+
+def _labels(value: str) -> list[str]:
+    if value.startswith("["):
+        return [v.strip() for v in value[1:-1].split(",") if v.strip()]
+    return [value]
 
 
 def policy_findings(path: str, text: str) -> list[Finding]:
+    try:
+        entries = parse(text)
+    except Unparsable as exc:
+        return [Finding(path, f"制限された書き方から外れている: {exc.reason}", exc.line)]
     findings: list[Finding] = []
     has_top_permissions = False
-    for no, raw in enumerate(text.splitlines(), start=1):
-        line = strip_comment(raw)
-        if not line.strip():
-            continue
-        if re.match(r"^permissions\s*:", line):
-            has_top_permissions = True
-        if "pull_request_target" in line:
-            findings.append(Finding(path, "pull_request_target を使っている（PR のコードを、書き込み権限のある状態で動かす危険がある）", no))
-        if re.search(r"\$\{\{\s*secrets\.", line):
-            findings.append(Finding(path, "secrets を参照している（Gate 0 では CI に認証情報を渡さない）", no))
-        m = USES.match(line)
-        if m:
-            ref = unquote(m.group(1))
+
+    def add(msg: str, no: int) -> None:
+        findings.append(Finding(path, msg, no))
+
+    for e in entries:
+        texts = [t for t in (e.key, e.value) if t]
+        if any(CREDENTIAL_REF.search(t) for t in texts):
+            add("secrets か github.token を参照している（Gate 0 では CI に認証情報を渡さない）", e.line)
+        if any("pull_request_target" in t or "workflow_run" in t for t in texts):
+            add("pull_request_target か workflow_run を使っている（書き込み権限や秘密情報のある状態で PR のコードを動かす危険がある）", e.line)
+        # トリガー
+        if e.path == ("on",) and e.key is not None and e.key not in ALLOWED_TRIGGERS:
+            add(f"許可していないトリガー: {e.key}", e.line)
+        if e.path == ("on", "[]") and e.key is None:
+            for t in _labels(e.value or ""):
+                if t not in ALLOWED_TRIGGERS:
+                    add(f"許可していないトリガー: {t}", e.line)
+        if e.path == () and e.key == "on" and e.value is not None:
+            if e.value == "":
+                add("on の値が空", e.line)
+            for t in _labels(e.value):
+                if t not in ALLOWED_TRIGGERS:
+                    add(f"許可していないトリガー: {t}", e.line)
+        # 権限
+        if e.key == "permissions":
+            if e.path == ():
+                has_top_permissions = True
+            if e.value is not None and e.value not in ("{}", "read-all"):
+                add(f"permissions の値が許可されていない: {e.value}（{{}}、read-all、または項目ごとの read と none だけ）", e.line)
+        if e.path and e.path[-1] == "permissions" and e.key is not None:
+            if e.value not in PERMISSION_LEVELS:
+                add(f"permissions の {e.key} が {e.value}（read と none だけを使う。write はオーナーの承認を得て検査を変える）", e.line)
+        # Action と再利用ワークフロー
+        if e.key == "uses":
+            ref = e.value or ""
             if not (ref.startswith("./") or SHA_PIN.match(ref) or DOCKER_PIN.match(ref)):
-                findings.append(Finding(path, f"Action が完全なコミット SHA で固定されていない: {ref}", no))
-        m = RUNS_ON.match(line)
-        if m:
-            value = m.group(1)
-            if "self-hosted" in value:
-                findings.append(Finding(path, "セルフホストランナーを使っている", no))
-            elif "${{" in value or not value:
-                findings.append(Finding(path, "runs-on に式か複数行の指定を使っている（実行環境を静的に確かめられない）", no))
+                add(f"Action が完全なコミット SHA で固定されていない: {ref}", e.line)
+        # ランナー
+        if e.key == "runs-on":
+            if e.value is None:
+                add("runs-on に複数行の指定を使っている（GitHub ホストランナーのラベル 1 つだけにする）", e.line)
+            elif "${{" in e.value:
+                add("runs-on に式を使っている（実行環境を静的に確かめられない）", e.line)
+            else:
+                labels = _labels(e.value)
+                if any("self-hosted" in t for t in labels):
+                    add("セルフホストランナーを使っている", e.line)
+                elif len(labels) != 1 or not HOSTED_LABEL.match(labels[0]):
+                    add(f"runs-on が GitHub ホストランナーのラベルではない: {e.value}", e.line)
     if not has_top_permissions:
         findings.append(Finding(path, "ワークフローの最上位に permissions の宣言がない（既定の権限が広すぎる場合がある）"))
+    if not any(e.path == () and e.key == "on" for e in entries):
+        findings.append(Finding(path, "最上位に on（トリガー）がない"))
     return findings
 
 
@@ -128,7 +290,11 @@ def run(ctx: Context) -> CheckResult:
         return CheckResult.passed("ワークフローがない")
     findings: list[Finding] = []
     for path in files:
-        text = ctx.read_blob(path).decode("utf-8", "strict")
+        try:
+            text = ctx.read_blob(path).decode("utf-8", "strict")
+        except UnicodeDecodeError:
+            findings.append(Finding(path, "UTF-8 として読めない"))
+            continue
         findings += policy_findings(path, text)
     lint, err = run_actionlint(ctx, files)
     if err == "actionlint が見つからない":

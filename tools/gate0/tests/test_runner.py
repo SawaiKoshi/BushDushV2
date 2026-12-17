@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import io
 import json
+import os
 import sys
 import types
 import unittest
@@ -76,7 +78,27 @@ class MainTests(RepoTestCase):
         self.head = self.repo.commit()
 
     def main(self, *args):
-        return gate0.main(["--repo", str(self.repo.path), *args])
+        # CI の中で実行しても、ジョブの要約（GITHUB_STEP_SUMMARY）とログに、テスト用の結果を混ぜない
+        with mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": ""}), \
+                mock.patch("sys.stdout", new_callable=io.StringIO) as out, \
+                mock.patch("sys.stderr", new_callable=io.StringIO):
+            code = gate0.main(["--repo", str(self.repo.path), *args])
+        self.stdout = out.getvalue()
+        return code
+
+    def test_summary_file_is_not_written(self):
+        summary = self.repo.path / "summary.md"
+        with mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(summary)}):
+            self.main("--base", self.base, "--only", "G0-3")
+        self.assertFalse(summary.exists())
+
+    def test_control_characters_in_findings_are_escaped(self):
+        evil = CheckResult.from_findings([Finding("a"+chr(10)+"::error::forged.txt", "m"+chr(13)+chr(10)+"::add-mask::x")], "n"+chr(10)+"x")
+        with mock.patch.object(gate0, "run_one", return_value=evil):
+            self.main("--base", self.base, "--only", "G0-3")
+        for line in self.stdout.splitlines():
+            self.assertFalse(line.lstrip().startswith("::"), line)
+        self.assertIn(chr(92) + "x0a::error::", self.stdout)
 
     def test_unknown_base_is_input_error(self):
         self.assertEqual(self.main("--base", "no-such-ref"), 2)
