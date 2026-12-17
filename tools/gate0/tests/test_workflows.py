@@ -45,8 +45,9 @@ class PolicyTests(unittest.TestCase):
     def test_quoted_pinned_action_is_accepted(self):
         self.assertEqual(self.msgs(GOOD.replace(PINNED, f"'{PINNED}'")), [])
 
-    def test_local_action_is_accepted(self):
-        self.assertEqual(self.msgs(GOOD.replace(PINNED, "./.github/actions/x")), [])
+    def test_local_action_is_rejected_until_it_can_be_checked(self):
+        # ローカルの Action の中身は検査できないので、使わない（4B-1-R3 Claude #3・Codex #8）
+        self.assert_rejected(GOOD.replace(PINNED, "./.github/actions/x"), "ローカルの Action")
 
     def test_self_hosted_is_rejected(self):
         self.assertTrue(any("セルフホスト" in m for m in self.msgs(GOOD.replace("ubuntu-24.04", "[self-hosted, linux]"))))
@@ -168,6 +169,45 @@ class PolicyTests(unittest.TestCase):
         self.assert_rejected(GOOD.replace(PINNED, "./tools/ci-action"), "ローカルの Action")
         self.assert_rejected(GOOD.replace(PINNED, "./.github/actions/../../tools/x"), "ローカルの Action")
 
+    # ---- 3 回目のレビューの指摘（4B-1-R3） ----
+    def test_plain_scalar_continuation_starting_with_dash_is_rejected(self):
+        # 「- 」で始まる行は、YAML では直前の値の続きになりうる（Claude #1）
+        text = GOOD + "        env:\n          A: ${{ 'a\n            - b' && toJSON(github) }}\n"
+        self.assert_rejected(text, "より深い字下げ")
+
+    def test_deeper_line_after_scalar_item_is_rejected(self):
+        text = GOOD.replace("  pull_request:\n", "  pull_request:\n    types:\n      - opened\n        - x\n")
+        self.assert_rejected(text, "より深い字下げ")
+
+    def test_implicit_if_expression_is_checked(self):
+        for cond in ("github.token != ''", "startsWith(github.token, 'x')", "startsWith(secrets.X, 'a')"):
+            with self.subTest(cond=cond):
+                self.assert_rejected(GOOD + f"      - run: echo x\n        if: {cond}\n", "認証情報")
+
+    def test_braces_inside_string_do_not_end_expression(self):
+        for expr in ("${{ format('}}{0}', secrets.TEST) }}", "${{ format('}}{0}', github.token) }}"):
+            with self.subTest(expr=expr):
+                self.assert_rejected(GOOD + f"        env:\n          T: \"{expr}\"\n", "認証情報")
+
+    def test_github_object_filter_and_or_are_rejected(self):
+        for expr in ("${{ toJSON(github.*) }}", "${{ toJSON(github || 'x') }}", "${{ toJSON(true && github || 'x') }}",
+                     "${{ github }}", "${{ GitHub . TOKEN }}"):
+            with self.subTest(expr=expr):
+                self.assert_rejected(GOOD + f"        env:\n          T: \"{expr}\"\n", "認証情報")
+
+    def test_safe_github_properties_and_strings_are_accepted(self):
+        text = GOOD + ("        env:\n          A: ${{ github.event.pull_request.number }}\n"
+                       "          B: ${{ 'secrets' }}\n          C: ${{ env.SECRETS }}\n"
+                       "          D: https://github.com/${{ github.repository }}.git\n")
+        self.assertEqual(self.msgs(text), [])
+
+    def test_unpinned_container_images_are_rejected(self):
+        digest = "node@sha256:" + "0" * 64
+        self.assert_rejected(GOOD.replace("    runs-on: ubuntu-24.04", "    runs-on: ubuntu-24.04\n    container: node:latest"), "イメージ")
+        self.assert_rejected(GOOD.replace("    runs-on: ubuntu-24.04", "    runs-on: ubuntu-24.04\n    container:\n      image: node:20"), "イメージ")
+        self.assert_rejected(GOOD.replace("    runs-on: ubuntu-24.04", "    runs-on: ubuntu-24.04\n    services:\n      db:\n        image: postgres:16"), "イメージ")
+        self.assertEqual(self.msgs(GOOD.replace("    runs-on: ubuntu-24.04", f"    runs-on: ubuntu-24.04\n    container: {digest}")), [])
+
     def test_indirect_github_token_is_rejected(self):
         for expr in ("${{ toJSON(github) }}", "${{ github['token'] }}", "${{ github[format('{0}', 'token')] }}"):
             with self.subTest(expr=expr):
@@ -203,6 +243,20 @@ class RunTests(RepoTestCase):
     def head(self, text: str) -> str:
         self.repo.write(".github/workflows/w.yml", text)
         return self.repo.commit()
+
+    def test_bypass_attempts_fail_through_run(self):
+        # 代表的なすり抜けの試みが、run(ctx) を通して FAIL になること（4B-1-R3 Claude #5）
+        cases = {
+            "bare-cr": GOOD.replace("  pull_request:\n", "  pull_request: #\r  pull_request_target:\n"),
+            "continuation": GOOD + "        env:\n          A: ${{ 'a\n            - b' && toJSON(github) }}\n",
+            "implicit-if": GOOD + "      - run: echo x\n        if: github.token != ''\n",
+            "string-braces": GOOD + "        env:\n          T: \"${{ format('}}{0}', secrets.TEST) }}\"\n",
+            "quoted-key": GOOD.replace(f"- uses: {PINNED}", '- "uses": actions/checkout@v4'),
+        }
+        for name, text in cases.items():
+            with self.subTest(case=name):
+                r = workflows.run(self.repo.context(None, self.head(text)))
+                self.assertEqual(r.status, Status.FAIL, r.findings)
 
     def test_no_workflows_passes(self):
         self.repo.write("README.md", "x\n")

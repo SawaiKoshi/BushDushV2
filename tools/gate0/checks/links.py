@@ -37,8 +37,10 @@ def _parse_destination(line: str, pos: int) -> str | None:
     while pos < n and line[pos] in " \t":
         pos += 1
     if pos < n and line[pos] == "<":
-        end = line.find(">", pos + 1)
-        if end < 0:
+        end = pos + 1
+        while end < len(line) and not (line[end] == ">" and not _is_escaped(line, end)):
+            end += 1
+        if end >= len(line):
             return None
         inner = line[pos + 1:end]
         # 山括弧の形でも、バックスラッシュによるエスケープを戻す
@@ -116,7 +118,18 @@ def _blank_code_and_comments(line: str, in_comment: bool) -> tuple[str, bool]:
             in_comment = False
             continue
         if line.startswith("<!--", i):
-            in_comment = True
+            # 行頭（字下げ 3 文字まで）で始まるコメントは、行をまたいでよい（HTML ブロック）。
+            # 行の途中で始まるコメントは、同じ行で閉じるときだけコメントにする（閉じなければ文字）
+            at_block_start = i <= 3 and line[:i].strip(" ") == ""
+            if at_block_start or line.find("-->", i + 4) >= 0:
+                in_comment = True
+                continue
+            out.append(line[i])
+            i += 1
+            continue
+        if line[i] == "`" and _is_escaped(line, i):
+            out.append(line[i])  # エスケープされたバッククォートはコードを始めない
+            i += 1
             continue
         if line[i] == "`":
             j = i

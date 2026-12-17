@@ -248,6 +248,21 @@ class UnitTests(unittest.TestCase):
         text = "<!--\n```\n-->\n[x](missing.md)\n"
         self.assertEqual(links.extract_links(text), [(4, "missing.md")])
 
+    # ---- 4B-1-R3 ----
+    def test_escaped_gt_inside_angle_brackets(self):
+        self.assertEqual(links.extract_links("[x](<file\\>x.md>)\n"), [(1, "file>x.md")])
+
+    def test_escaped_backtick_does_not_start_code(self):
+        self.assertEqual(links.extract_links("\\`[x](missing.md) `\n"), [(1, "missing.md")])
+
+    def test_unclosed_inline_comment_is_literal(self):
+        text = "text <!-- not closed\n[x](missing.md)\n"
+        self.assertEqual(links.extract_links(text), [(2, "missing.md")])
+
+    def test_block_comment_at_line_start_spans_lines(self):
+        text = "<!-- start\n[x](missing.md)\n-->\n[y](y.md)\n"
+        self.assertEqual(links.extract_links(text), [(4, "y.md")])
+
     def test_angle_bracket_destination_is_unescaped(self):
         self.assertEqual(links.extract_links("[x](<file\\(1\\).md>)\n"), [(1, "file(1).md")])
 

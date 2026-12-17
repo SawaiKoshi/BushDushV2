@@ -112,6 +112,10 @@ class RunTests(RepoTestCase):
     def test_declaration_with_up_to_three_spaces_passes(self):
         self.assertEqual(gate_change.run(self.ctx(self.gate_head(), "   品質ゲートの変更: あり\n")).status, Status.PASS)
 
+    def test_declaration_as_code_inside_list_item_fails(self):
+        # 「-」の後に空白 5 文字以上はリストの中のコードブロック（4B-1-R3 Codex #4）
+        self.assertEqual(gate_change.run(self.ctx(self.gate_head(), "-     品質ゲートの変更: あり\n")).status, Status.FAIL)
+
     def test_bulleted_declaration_passes(self):
         self.assertEqual(gate_change.run(self.ctx(self.gate_head(), "- 品質ゲートの変更：あり\n")).status, Status.PASS)
 

@@ -38,13 +38,14 @@ DOCKER_PIN = re.compile(r"^docker://[^@\s]+@sha256:[0-9a-f]{64}$")
 HOSTED_LABEL = re.compile(r"^(ubuntu|windows|macos)-[0-9a-z.-]+$")
 ALLOWED_TRIGGERS = {"pull_request", "push", "workflow_dispatch", "schedule", "merge_group"}
 PERMISSION_LEVELS = {"read", "none"}
-# secrets の参照と、github.token の直接・間接の参照（github[...]、toJSON(github) など）
-CREDENTIAL_REF = re.compile(r"\bsecrets\b|\bgithub\s*\.\s*token\b|\bgithub\s*\[|\bgithub\b\s*(?:\)|,|$)", re.IGNORECASE)
-# ${{ ... }} の式。閉じていない式は、末尾までを式とみなす（安全側）
-EXPRESSION = re.compile(r"\$\{\{(.*?)(?:\}\}|\Z)", re.DOTALL)
+# 式の中の文脈の参照。前に「.」や英数字があるもの（env.SECRETS など）は、文脈ではなくプロパティの名前
+SECRETS_REF = re.compile(r"(?<![.\w-])secrets\b", re.IGNORECASE)
+GITHUB_REF = re.compile(r"(?<![.\w-])github\b", re.IGNORECASE)
+# github の参照で許すのは github.<識別子>（token 以外）だけ。github.*、github[...]、toJSON(github) などは拒否する
+GITHUB_SAFE = re.compile(r"\s*\.\s*([A-Za-z_][A-Za-z0-9_-]*)")
+IMAGE_PIN = re.compile(r"^[^@\s]+@sha256:[0-9a-f]{64}$")
 # YAML が改行とみなす文字（単独の CR、NEL、LS、PS）と、タブと LF 以外の制御文字。行を隠せるので拒否する
 BAD_CHARS = re.compile("[\x00-\x08\x0b-\x1f\x7f\x85\u2028\u2029\ufeff]")
-LOCAL_ACTION_PREFIX = "./.github/actions/"
 
 KEY = re.compile(r"^([A-Za-z0-9_-]+):(?:[ ]+(.*))?$")
 BLOCK_INDICATOR = re.compile(r"^[|>][-+]?[1-9]?$")
@@ -125,6 +126,7 @@ def parse(text: str) -> list[Entry]:
         raise Unparsable(text.count("\n", 0, bad.start()) + 1,
                          f"使えない文字 U+{ord(bad.group()):04X}（単独の CR などの改行や制御文字）がある")
     lines = text.split("\n")
+    scalar_indent: int | None = None  # 直前の行が 1 行の値で終わったときの、その行の字下げ
     for no, raw in enumerate(lines, start=1):
         if block is not None:
             indent0, entry, buf = block
@@ -137,9 +139,16 @@ def parse(text: str) -> list[Entry]:
         if "\t" in raw[: len(raw) - len(raw.lstrip(" \t"))]:
             raise Unparsable(no, "字下げにタブは使えない")
         stripped = raw.lstrip(" ")
-        if not stripped.strip() or stripped.startswith("#"):
+        if not stripped.strip():
             continue
         indent = len(raw) - len(stripped)
+        # 1 行の値の後に、それより深い字下げの行が続くと、YAML では値の続き（複数行のプレーンスカラー）になる。
+        # 「- 」で始まる行も続きになりうるので、要素と誤認しないように拒否する
+        if scalar_indent is not None and indent > scalar_indent:
+            raise Unparsable(no, "値の後に、より深い字下げの行がある（複数行にまたがる値は使えない）")
+        scalar_indent = None
+        if stripped.startswith("#"):
+            continue
         content = stripped.rstrip()
         is_item = content == "-" or content.startswith("- ")
         if is_item:
@@ -167,6 +176,7 @@ def parse(text: str) -> list[Entry]:
             if content.startswith(("'", '"')) and re.search(r"""["']\s*:(\s|$)""", content):
                 raise Unparsable(no, "キーは英数字、_、- だけで、引用符なしで書く")
             entries.append(Entry(path, None, parse_scalar(content, no), no))
+            scalar_indent = indent
             continue
         # キーは小文字にそろえて比べる（大文字・小文字の違いで方針の検査をすり抜けないように）
         key, value_text = m.group(1).lower(), m.group(2) or ""
@@ -184,9 +194,57 @@ def parse(text: str) -> list[Entry]:
                 block = (key_indent, entry, [])
             else:
                 entries.append(Entry(path, key, parse_scalar(bare, no), no))
+                scalar_indent = key_indent
     if block is not None:
         block[1].value = "\n".join(block[2])
     return entries
+
+
+def expressions(text: str) -> list[str]:
+    """${{ }} の式の中身を、文字列リテラル（'...'）を除いて返す。
+
+    文字列の中の }} では式を終えない。閉じていない式や文字列は、末尾までを式とみなす（安全側）。
+    """
+    out: list[str] = []
+    i = 0
+    n = len(text)
+    while True:
+        start = text.find("${{", i)
+        if start < 0:
+            return out
+        j = start + 3
+        buf: list[str] = []
+        while j < n:
+            if text[j] == "'":
+                end = j + 1
+                while end < n:
+                    if text[end] == "'" and text[end + 1:end + 2] == "'":
+                        end += 2
+                        continue
+                    if text[end] == "'":
+                        break
+                    end += 1
+                buf.append(" ")
+                j = end + 1
+                continue
+            if text.startswith("}}", j):
+                break
+            buf.append(text[j])
+            j += 1
+        out.append("".join(buf))
+        i = j + 2
+
+
+def credential_refs(expr: str) -> list[str]:
+    """式（文字列リテラルを除いたもの）の中の、認証情報に届きうる参照。"""
+    found = []
+    if SECRETS_REF.search(expr):
+        found.append("secrets")
+    for m in GITHUB_REF.finditer(expr):
+        safe = GITHUB_SAFE.match(expr, m.end())
+        if not safe or safe.group(1).lower() == "token":
+            found.append("github（github.<名前> 以外の形、または github.token）")
+    return found
 
 
 def _labels(value: str) -> list[str]:
@@ -208,11 +266,14 @@ def policy_findings(path: str, text: str) -> list[Finding]:
 
     for e in entries:
         texts = [t.lower() for t in (e.key, e.value) if t]
-        # secrets と github の文脈は ${{ }} の式の中でだけ使える。通常の文字列（例: echo no secrets）は対象外。
-        # 式の外では、キーとしての secrets（secrets: inherit など）だけを見る
-        exprs = [x for t in texts for x in EXPRESSION.findall(t)]
-        if e.key == "secrets" or any(CREDENTIAL_REF.search(x) for x in exprs):
-            add("secrets か github.token を参照している（Gate 0 では CI に認証情報を渡さない）", e.line)
+        # secrets と github の文脈は式の中でだけ使える。式は ${{ }} の中と、if の値（${{ }} を省略できる）。
+        # 通常の文字列（例: echo no secrets）は対象外。式の外では、キーとしての secrets（secrets: inherit など）だけを見る
+        value = e.value or ""
+        if e.key == "if" and "${{" not in value:
+            value = "${{ " + value + " }}"
+        refs = [r for x in expressions(value) for r in credential_refs(x)]
+        if e.key == "secrets" or refs:
+            add(f"認証情報に届く参照がある: {', '.join(sorted(set(refs)) or ['secrets'])}（Gate 0 では CI に認証情報を渡さない）", e.line)
         if any("pull_request_target" in t or "workflow_run" in t for t in texts):
             add("pull_request_target か workflow_run を使っている（書き込み権限や秘密情報のある状態で PR のコードを動かす危険がある）", e.line)
         # トリガー
@@ -243,10 +304,14 @@ def policy_findings(path: str, text: str) -> list[Finding]:
         if e.key == "uses":
             ref = e.value or ""
             if ref.startswith("./"):
-                if not ref.startswith(LOCAL_ACTION_PREFIX) or ".." in ref.split("/"):
-                    add(f"ローカルの Action は {LOCAL_ACTION_PREFIX} の下だけに置く（品質ゲートとして扱うため）: {ref}", e.line)
+                add(f"ローカルの Action は使わない（中身を Gate 0 で検査できないため）: {ref}", e.line)
             elif not (SHA_PIN.match(ref) or DOCKER_PIN.match(ref)):
                 add(f"Action が完全なコミット SHA で固定されていない: {ref}", e.line)
+        # コンテナのイメージ（container: の値か container.image、services.<名前>.image）
+        is_image = (e.key == "container" and e.value is not None) or (
+            e.key == "image" and len(e.path) >= 1 and (e.path[-1] == "container" or (len(e.path) >= 2 and e.path[-2] == "services")))
+        if is_image and not IMAGE_PIN.match(e.value or ""):
+            add(f"コンテナのイメージが sha256 のダイジェストで固定されていない: {e.value}", e.line)
         # ランナー
         if e.key == "runs-on":
             if e.value is None:
