@@ -143,6 +143,19 @@ class RunTests(RepoTestCase):
         body = "```\n- ```\n```\n品質ゲートの変更: あり\n"
         self.assertEqual(gate_change.run(self.ctx(self.gate_head(), body)).status, Status.PASS)
 
+    def test_declaration_after_any_nested_fence_fails(self):
+        # 最終確認 2 Claude A/B と、タブ区切りのリスト: 入れ子のフェンスより後の宣言は数えない（不合格の方向）
+        for body in ("- ~~~\n  ```\n  ```\n  品質ゲートの変更: あり\n  ~~~\n",
+                     "- ```\n  > ```\n  品質ゲートの変更: あり\n  ```\n",
+                     "-\t```\n  品質ゲートの変更: あり\n  ```\n",
+                     "- ```\n  ```\n品質ゲートの変更: あり\n"):
+            with self.subTest(body=body):
+                self.assertEqual(gate_change.run(self.ctx(self.gate_head(), body)).status, Status.FAIL)
+
+    def test_declaration_before_nested_fence_passes(self):
+        body = "品質ゲートの変更: あり\n\n- ```\n  code\n  ```\n"
+        self.assertEqual(gate_change.run(self.ctx(self.gate_head(), body)).status, Status.PASS)
+
     def test_declaration_after_closed_fence_passes(self):
         body = "```\nコード\n```\n品質ゲートの変更: あり\n"
         self.assertEqual(gate_change.run(self.ctx(self.gate_head(), body)).status, Status.PASS)
