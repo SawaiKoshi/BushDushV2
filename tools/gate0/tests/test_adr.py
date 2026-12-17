@@ -34,7 +34,7 @@ def fixture_files() -> dict[str, str]:
     global _FIXTURES
     if _FIXTURES is None:
         _FIXTURES = {
-            f"docs/adr/{p.name}": p.read_bytes().decode("utf-8")
+            f"docs/adr/{p.name}": p.read_bytes().decode("utf-8").replace("\r\n", "\n")
             for p in sorted(FIXTURE_DIR.glob("*.md"))
         }
     return dict(_FIXTURES)
@@ -145,7 +145,7 @@ class SyncWithRepoTests(unittest.TestCase):
         self.assertEqual(res.status, Status.PASS, [f.message for f in res.findings])
 
     def test_real_template_has_same_front_matter_as_fixture(self):
-        real = (REPO_ROOT / "docs" / "adr" / "template.md").read_bytes().decode("utf-8")
+        real = (REPO_ROOT / "docs" / "adr" / "template.md").read_bytes().decode("utf-8").replace("\r\n", "\n")
         real_data, _ = adr.parse_front_matter(real)
         fix_data, _ = adr.parse_front_matter(fixture_files()[TEMPLATE])
         self.assertEqual(real_data, fix_data)

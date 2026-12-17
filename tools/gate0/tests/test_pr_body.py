@@ -87,7 +87,7 @@ class FixtureTemplateTests(PrBodyBase):
     """合成のテンプレート（fixtures/pr_template.md）を使う。リポジトリの実物には依存しない。"""
 
     def fixture_text(self) -> str:
-        return TEMPLATE_FIXTURE.read_bytes().decode("utf-8")
+        return TEMPLATE_FIXTURE.read_bytes().decode("utf-8").replace("\r\n", "\n")
 
     def test_constants_match_fixture_template(self):
         self.assertEqual(numbered_headings(self.fixture_text()),
@@ -123,7 +123,7 @@ class SyncWithRepoTests(unittest.TestCase):
             self.skipTest("REPO_ROOT に .github/pull_request_template.md がない")
 
     def real_text(self) -> str:
-        return (REPO_ROOT / ".github" / "pull_request_template.md").read_bytes().decode("utf-8")
+        return (REPO_ROOT / ".github" / "pull_request_template.md").read_bytes().decode("utf-8").replace("\r\n", "\n")
 
     def test_constants_match_real_template(self):
         self.assertEqual(numbered_headings(self.real_text()),
@@ -131,7 +131,7 @@ class SyncWithRepoTests(unittest.TestCase):
         self.assertEqual(list(pr_body.SECTIONS), TITLES)
 
     def test_real_template_has_same_headings_as_fixture(self):
-        fixture = TEMPLATE_FIXTURE.read_bytes().decode("utf-8")
+        fixture = TEMPLATE_FIXTURE.read_bytes().decode("utf-8").replace("\r\n", "\n")
         self.assertEqual(numbered_headings(self.real_text()), numbered_headings(fixture))
 
     def test_unfilled_real_template_fails(self):
