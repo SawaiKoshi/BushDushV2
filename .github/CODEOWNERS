@@ -1,6 +1,9 @@
-# 品質ゲート（評価基準、CI、保護の設定）の担当はオーナー。
-# Rulesets で「コードオーナーのレビュー」を必須にするまでは、レビューを自動で依頼するだけで、強制力はない。
-# 現在は PR の作成者もオーナーの認証なので、自分の PR は承認できない（docs/harness/gate0.md）。
+# すべてのファイルの担当はオーナー。Rulesets で「コードオーナーのレビュー」を必須にしているので、
+# オーナーが承認するまで main に merge できない（docs/adr/0010-agents-submit-prs-via-github-app.md）。
+*                        @SawaiKoshi
+
+# 品質ゲート（評価基準、CI、保護の設定）。最後に一致した行が優先されるので、
+# 将来ほかの担当を加えても、この 5 行より後ろには書かない。
 /.github/                @SawaiKoshi
 /tools/gate0/            @SawaiKoshi
 .gitattributes           @SawaiKoshi

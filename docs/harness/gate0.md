@@ -3,8 +3,8 @@
 Gate 0 は、PR を merge する前に、機械的に判定できる品質と安全性を、GitHub Actions で自動的に検査する仕組みです。
 なぜ Gate 0 を Rulesets より先に作るのかは [ADR-0008](../adr/0008-github-permissions-and-gate0-first.md) にあります。
 
-**状態（この文書を追加した時点）:** 実装とローカルでの検証まで。GitHub Actions 上ではまだ動かしていません。Rulesets で必須にもしていません。
-必須にする手順は、下の「導入の手順」にあります。
+**状態（2026-12-26）:** GitHub Actions 上で動いていて、Rulesets で main への merge の必須チェックにしています（[ADR-0010](../adr/0010-agents-submit-prs-via-github-app.md)）。
+残っている確認は、下の「導入の手順」にあります。
 
 ## 全体の構成
 
@@ -30,7 +30,7 @@ PR を作る・更新する・本文を編集する
 | `tools/gate0/fetch_tools.py` | 外部ツールを取得して照合する |
 | `tools/gate0/gitleaks.toml` | gitleaks の設定（信頼できる側のもの） |
 | `tools/gate0/tests/` | 自己テスト（G0-8） |
-| `.github/CODEOWNERS` | 品質ゲートのファイルの担当（オーナー） |
+| `.github/CODEOWNERS` | すべてのファイルの担当（オーナー） |
 
 ## 検査の一覧
 
@@ -103,13 +103,14 @@ GATE0_TOOLS_DIR=.gate0-tools python -B -m unittest discover -s tools/gate0/tests
 | 出力の制御文字をエスケープする | パスやメッセージの改行で、ログに `::error::` などのワークフローコマンドを書き込むこと | **実装済み** | — |
 | 自己テストと変異テスト（G0-8） | 検査が常に合格（または常に不合格）になる壊れ方 | **実装済み** | 変異では補足（note）を残し、結果と問題の一覧だけを差し替える。検査とテストを同時に書き換える変更は見抜けない。base の側の自己テストも合わせて実行する。PR の側の自己テストがない、または 0 件のときは不合格 |
 | 品質ゲートの変更の PR は、オーナーの承認と独立レビューを必須にする | 検査を弱める変更が、気づかれずに merge されること | **運用**（[stop-and-approval](stop-and-approval.md)） | 人の確認に頼る |
-| CODEOWNERS | 品質ゲートのファイルの変更に、オーナーのレビューを依頼する | **ファイルは追加済み。強制力なし** | Rulesets で必須にするまでは、依頼するだけ。PR の作成者がオーナーの認証なので、オーナーは自分の PR を承認できない |
-| Rulesets で `gate0` を必須のチェックにする | Gate 0 が失敗した PR の merge | **将来**（オーナーが設定する） | 下の「必須チェックの実行元」も参照 |
-| 必須チェックの実行元の確認 | 同じ名前のチェックを、別の主体が成功として報告すること | **将来**（Rulesets でチェックの送信元を GitHub Actions に限れるかを確かめる。【未検証】） | GitHub Actions に限っても、PR の側のワークフローが同じ名前のジョブを作れば区別できない |
-| オーナーの認証とエージェントの認証を分ける。エージェントの GitHub App に Workflows の書き込み権限を与えない | エージェントが `.github/workflows/` を書き換えて push すること | **将来**（[control-layers](control-layers.md) の「GitHub の権限分離の方針」） | GitHub は、ワークフローのファイルの変更に、専用の権限（OAuth トークンの `workflow` スコープ、または App とファイングレインドトークンの Workflows 権限）を求める（[GitHub App の権限の選び方](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/choosing-permissions-for-a-github-app)）。実際に push が拒否されることは【未検証】。これが、ワークフローの書き換えを技術的に止められる唯一の手段の候補 |
+| CODEOWNERS | オーナーが承認していない変更の merge | **設定済み**（Rulesets で、コードオーナーの承認を必須にしている） | すべてのファイルを対象にする。オーナーは、自分が作成者になった PR を承認できないので、PR は App が作る |
+| Rulesets で `gate0` を必須のチェックにする | Gate 0 が失敗した PR の merge | **設定済み**（オーナーにも例外を設けていない） | 失敗した PR を merge できないことは【未検証】。下の「必須チェックの実行元」も参照 |
+| 必須チェックの実行元の確認 | 同じ名前のチェックを、別の主体が成功として報告すること | **設定済み**（Rulesets で、チェックの送信元を GitHub Actions に限っている。App にはチェックを書き込む権限を与えていない） | GitHub Actions に限っても、PR の側のワークフローが同じ名前のジョブを作れば区別できない |
+| オーナーの認証とエージェントの認証を分ける。エージェントの GitHub App に Workflows の書き込み権限を与えない | エージェントが `.github/workflows/` を書き換えて push すること | **設定済み**（[control-layers](control-layers.md) の「GitHub の権限分離の方針」） | GitHub は、ワークフローのファイルの変更に、専用の権限（OAuth トークンの `workflow` スコープ、または App とファイングレインドトークンの Workflows 権限）を求める（[GitHub App の権限の選び方](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/choosing-permissions-for-a-github-app)）。App による push が実際に拒否されることを確かめた（2026-12-26）。オーナーがワークフローを push する PR では効かないので、差分を人が確かめる |
 
-**まとめ:** 今の Gate 0 が技術的に防げるのは、「検査のプログラムや設定を、PR の側で書き換えて、その PR を合格させる」ことまでです。
-ワークフローのファイルそのものの書き換えは、オーナーの認証とエージェントの認証を分けるまで、人の確認（G0-10 による分離と宣言、オーナーの承認、独立レビュー）で防ぎます。
+**まとめ:** 「検査のプログラムや設定を、PR の側で書き換えて、その PR を合格させる」ことは、Gate 0 の仕組みで防ぎます。
+「エージェントがワークフローを書き換える」ことは、App に Workflows の権限を与えないことで防ぎます。
+検査を弱める変更そのものの妥当性は、これまでどおり人の確認（G0-10 による分離と宣言、オーナーの承認、独立レビュー）で判断します。
 
 ## 導入の手順（予定）
 
@@ -117,7 +118,7 @@ GATE0_TOOLS_DIR=.gate0-tools python -B -m unittest discover -s tools/gate0/tests
 2. GitHub Actions 上で、正常系が合格することを確かめる（この PR 自身。base に Gate 0 がないので、PR の側の Gate 0 が使われる）。
 3. 意図的に異常系を入れた検証用の PR で、検査ごとに不合格になることを確かめる（merge しない）。
 4. 必須にしない状態で merge し、その後の PR で、base の側の Gate 0 が使われることを確かめる。
-5. オーナーが Rulesets で `gate0` を必須のチェックにする（強制 push と削除の禁止、PR の必須化も合わせて）。
+5. オーナーが Rulesets で `gate0` を必須のチェックにする（強制 push と削除の禁止、PR の必須化も合わせて）。→ 2026-12-26 までに設定した。
 6. 必須にした後、異常系の PR が merge できないことを確かめる。
 
 ## 検査を追加・変更するとき
@@ -155,4 +156,4 @@ GitHub のランナーには、開発者の Git の設定（名前、メール�
 
 - gitleaks の誤検知が出たときの扱い（許可リストの追加は品質ゲートの変更になる）
 - 緊急時に Rulesets を外すときの手順と記録
-- GitHub App の導入と、必須のレビューを有効にする時期（ADR-0008）
+- 手順 3 と 6 の、異常系の PR による確認をいつ行うか

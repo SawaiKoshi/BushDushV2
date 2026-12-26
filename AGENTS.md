@@ -10,7 +10,7 @@
 
 ## 常に守るルール（詳細は各リンク先）
 
-1. **main への merge はオーナーだけが行う。** エージェントは merge しない。push と PR の作成は、当面ディレクターがオーナーの承認を得てから行う（[stop-and-approval](docs/harness/stop-and-approval.md)）。
+1. **PR の承認と main への merge はオーナーだけが行う。** エージェントは PR の提出と修正まで。push するのはディレクターだけで、独立レビューの後に、`ai/` で始まるブランチへ行う（[stop-and-approval](docs/harness/stop-and-approval.md)）。
 2. **1 PR = 1 目的。** [PR テンプレート](.github/pull_request_template.md)の 12 項目を埋める。
 3. **実装担当と検証担当は別のエージェントにする。** 完了は、成果物と検証結果で判断する（[independent-review](docs/harness/independent-review.md)）。
 4. **タスク契約に書かれた範囲だけを変更する**（[task-contract](docs/harness/task-contract-template.md)）。

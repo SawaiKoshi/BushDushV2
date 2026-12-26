@@ -44,7 +44,7 @@
 1. オーナーが ADR の記述を読み、確認したことをディレクターに伝える。
 2. ディレクターは、確認された ADR の `owner_approval.document` を `reviewed YYYY-MM-DD` に変えるコミットを、ローカルで作る。変えてよいのは、その項目と、承認の後の追補に付けた「確認されるまでは提案」という注記（harness 文書に付けた同じ注記を含む）だけ。機械的な変更として扱い、複数の ADR をまとめてよい。
 3. 差分がそれだけであることを、別のエージェントが確かめる（軽いレビュー）。
-4. その後は [stop-and-approval](../harness/stop-and-approval.md) の「PR までの流れ」に従う（push の承認、PR、SHA の一致の確認、オーナーによる merge）。
+4. その後は [stop-and-approval](../harness/stop-and-approval.md) の「PR までの流れ」に従う（PR、SHA の一致の確認、オーナーによる承認と merge）。
 
 記述に直すところがあれば、先に直してから確認を受けます。
 
@@ -91,6 +91,7 @@ ADR の中で使うフェーズ名です。番号はオーナーの指示に合�
 | [0007](0007-skills-single-source-and-license-gate.md) | Skills の正本を一本化し、外部 Skills の導入にライセンス確認を必須にする | accepted | approved 2026-12-16 |
 | [0008](0008-github-permissions-and-gate0-first.md) | GitHub の権限を最小にし、Gate 0 を Rulesets より先に導入する | accepted | approved 2026-12-16 |
 | [0009](0009-quality-gates-1-3.md) | 品質ゲート Gate 1〜3 の具体的な構成 | proposed | pending |
+| [0010](0010-agents-submit-prs-via-github-app.md) | エージェントは 1 つの GitHub App で PR の提出まで行い、承認と merge はオーナーだけが行う | accepted | approved 2026-12-24 |
 
 - 「判断の承認」は、各 ADR の `owner_approval.decision` と同じ値です。
 - ADR の記述そのものは、オーナーが確認するまで `document: pending` です。更新の手順は上の「文書の確認」にあります。

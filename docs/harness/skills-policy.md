@@ -28,7 +28,7 @@
 6. 確認が済んだものを、`.agents/skills/<skill-name>/` に置く。
    - 上流のライセンスファイル（`NOTICE` があればそれも）を、そのまま同梱する。
    - 次の形式で `PROVENANCE.md` を書く。
-7. その後は [stop-and-approval](stop-and-approval.md) の「PR までの流れ」に従う。独立レビュー、push の承認、PR の作成を経て、オーナーが承認（2 回目）して merge する。
+7. その後は [stop-and-approval](stop-and-approval.md) の「PR までの流れ」に従う。独立レビュー、push、PR の作成を経て、オーナーが承認（2 回目）して merge する。
 
 ```markdown
 # PROVENANCE

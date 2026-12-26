@@ -55,11 +55,11 @@
 
 ## ブランチとコミットの命名
 
-- **ブランチ**: `<種類>/<短い説明>`
-  - 種類は `feat`、`fix`、`docs`、`harness`、`chore`。
-  - 保全用には `archive/` を使う。
+- **ブランチ**: `ai/<種類>-<短い説明>`（GitHub が push を受け付けるのは、`ai/` で始まるブランチだけ）
+  - 種類は `feat`、`fix`、`docs`、`harness`、`chore`。オーナー自身の変更は `owner`。
+  - 保全用には `archive/` を使う（push が必要なときはオーナーが行う）。
   - push しないブランチには `local-only/` を使う。
-  - 例: `feat/dish-pickup`
+  - 例: `ai/feat-dish-pickup`
 - **コミット**: `<種類>(<範囲>): <要約>`
   - 例: `feat(gameplay): 皿の検出範囲を追加`、`docs(adr): ADR-0010 を追加`
   - 本文に「何を」「なぜ」を書く。
