@@ -108,4 +108,4 @@ GitHub の権限を分けるまでの当面は、次のように運用する。
 
 ## 未決事項
 
-- GitHub App を導入した後に、エージェントが自分で push と PR の作成をしてよい範囲（[ADR-0008](0008-github-permissions-and-gate0-first.md)）。
+- GitHub App を導入した後に、エージェントが自分で push と PR の作成をしてよい範囲（[ADR-0008](0008-github-permissions-and-gate0-first.md)）。→ [ADR-0010](0010-agents-submit-prs-via-github-app.md) で決定した。

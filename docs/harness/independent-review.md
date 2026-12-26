@@ -9,8 +9,7 @@ PR の「10. 独立レビューの結果」と、将来の Gate 3 で使う手�
 - レビュー担当は**読み取りだけ**を行う。修正は実装担当に戻す。
   - 読み取りだけを技術的に強制できるのは、実測した構成（Claude CLI と Codex CLI）で起動した場合だけ。Antigravity と T3 経由の Codex では、指示と作業前後の照合に頼る（[control-layers](control-layers.md) の「独立レビューで使う、実測済みの構成」）。
   - 小さな修正はディレクターが直してもよい。その場合も、再検証は別のエージェントが行う。
-- **GitHub App を導入するまでは、レビュー担当は GitHub に何も投稿しない。** エージェントもオーナーの GitHub の認証で操作するので、投稿がオーナー本人のものと区別できなくなるため。報告は T3 を通じてディレクターに返す。
-- GitHub App を導入した後の規則（Comment だけを使い、Approve と Request changes は使わない、など）は、[ADR-0008](../adr/0008-github-permissions-and-gate0-first.md) の未決事項とあわせて決める。
+- **レビュー担当は GitHub に何も投稿しない。** エージェントは 1 つの GitHub App を共有するので、投稿しても、どのエージェントのものか区別できないため（[ADR-0010](../adr/0010-agents-submit-prs-via-github-app.md)）。報告は T3 を通じてディレクターに返し、ディレクターが PR 本文に転記する。
 - 委譲するときの実行環境（読み取りだけ、レビュー用の worktree）は、タスク契約に書く（[control-layers](control-layers.md)）。
 
 ## 渡すもの

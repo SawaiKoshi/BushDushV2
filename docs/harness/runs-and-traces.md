@@ -29,12 +29,12 @@
 
 ## オーナーの承認の記録
 
-GitHub App を導入するまでは、この記録とオーナーによる merge が、承認の正本になる（[stop-and-approval](stop-and-approval.md)）。承認のたびに、ディレクターが次の項目を記録する。
+main への変更の承認は、GitHub 上のオーナーの承認と merge が正本になる（[stop-and-approval](stop-and-approval.md)）。GitHub に残らない承認（Unity の起動、外部 Skills の導入、品質ゲートの変更に着手する承認など）は、この記録を正本とし、そのたびにディレクターが次の項目を記録する。
 
 | 項目 | 例 |
 |---|---|
 | record_id | `<フェーズ>-A<連番>` |
-| approved_action | push / merge / Unity の起動 / 外部 Skills の導入 など |
+| approved_action | Unity の起動 / 外部 Skills の導入 / 品質ゲートの変更 など |
 | approved_sha | 40 文字の SHA（対象がコミットの場合） |
 | scope | 承認された範囲 |
 | approved_at（UTC） | 日時 |

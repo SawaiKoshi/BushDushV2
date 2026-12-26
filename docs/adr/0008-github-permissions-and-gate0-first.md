@@ -95,12 +95,12 @@ related: [ADR-0005, ADR-0009]
 
 ## 未決事項
 
-- GitHub App を、開発用とレビュー用の 2 つに分けるか（提案中）。
-- Rulesets の細かい設定（バイパスを許可する対象など）。
+- GitHub App を、開発用とレビュー用の 2 つに分けるか（提案中）。→ [ADR-0010](0010-agents-submit-prs-via-github-app.md) で、1 つにすると決定した。
+- Rulesets の細かい設定（バイパスを許可する対象など）。→ [ADR-0010](0010-agents-submit-prs-via-github-app.md) で決定した。
 - `.gitattributes` と Git LFS の設定（Unity 移行の PR で扱う）。
 - noreply アドレスを使うための設定の方法（リポジトリの設定にするか、など。グローバルな設定は変えない）。
 - 既に公開されているコミット（`5963de4`）に記録された、noreply ではないメールアドレスをどう扱うか（オーナーの判断待ち。履歴を書き換える場合は、既存の SHA が変わる）。
-- main を更新できる主体をオーナーに限るルールの構成と、その検証。確かめること: App は作業ブランチへの push と PR の作成ができ、main の更新と merge はできない。オーナーも、必須のチェックに失敗した PR を通常の方法では merge できない。
+- main を更新できる主体をオーナーに限るルールの構成と、その検証。確かめること: App は作業ブランチへの push と PR の作成ができ、main の更新と merge はできない。オーナーも、必須のチェックに失敗した PR を通常の方法では merge できない。→ 構成は [ADR-0010](0010-agents-submit-prs-via-github-app.md) で決定した。検証の結果は [control-layers](../harness/control-layers.md) の「GitHub の権限分離の方針」にある。
 
 > 次の追補は、Phase 4A-5〜4A-9 で加えたものです。上の未決事項の記述は、判断の経緯として残しています。この追補と、「事後の知見」の GitHub App の項目は、オーナーの文書の確認（`owner_approval.document`）を待っています。
 
