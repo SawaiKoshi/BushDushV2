@@ -98,7 +98,7 @@ GATE0_TOOLS_DIR=.gate0-tools python -B -m unittest discover -s tools/gate0/tests
 
 | 対策 | 何を防ぐか | 状態 | 強さと限界 |
 |---|---|---|---|
-| 検査のプログラムを base の側から実行する | PR の側で `tools/gate0/` を書き換えて、その PR を合格させること | **実装済み**（GitHub Actions 上では未検証） | ワークフローのファイル自体は PR の側のものが使われる（`pull_request` の仕様）。ワークフローを書き換えられると、この対策も外せる |
+| 検査のプログラムを base の側から実行する | PR の側で `tools/gate0/` を書き換えて、その PR を合格させること | **実装済み**（GitHub Actions 上では、PR #5 で base の側が使われることを確かめた） | ワークフローのファイル自体は PR の側のものが使われる（`pull_request` の仕様）。ワークフローを書き換えられると、この対策も外せる |
 | G0-10（品質ゲートの変更の分離） | 実装の PR に、検査を弱める変更を紛れ込ませること | **実装済み**（base の側から実行） | 同じく、ワークフローを書き換えられると外せる。分離と宣言を強制するだけで、変更の中身の妥当性は人とレビューで判断する |
 | 外部ツールのバージョンと SHA-256 の固定 | ツールのすり替え | **実装済み** | `tools.lock.json` は base の側のものを使う |
 | PR の側の `.gitleaks.toml`、`.gitleaksignore`、`gitleaks:allow`、actionlint の設定を無視する | PR の側で許可リストを足して、検出を止めること | **実装済み**（テストで確認。`.gitleaksignore` は正しい書式の指紋で確認） | gitleaks は、検査するフォルダの `.gitleaksignore` を、指定とは別に読む。そのため作業ツリーではなく `.git` のフォルダを検査させる |
