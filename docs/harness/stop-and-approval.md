@@ -80,7 +80,7 @@
   - オーナーに merge を依頼する前: GitHub 上の PR の head SHA と、レビュー済みの SHA
 - レビューの後や承認の後に SHA が変わったときは、変更の影響を受ける検証とレビューをやり直し、新しい SHA でもう一度承認を得る。
 - ADR の `status` や `owner_approval` を更新するコミットも、この確認の対象になる（手順は [ADR の README](../adr/README.md)）。
-- CI では、検証した head SHA と base SHA を記録する。`pull_request` で起動した CI が検証するのは、仮の merge コミットであることに注意する。
+- CI では、検証した head SHA と base SHA を記録する。Gate 0 は、`pull_request` で起動したときの仮の merge コミットではなく、PR の head SHA を取り出し、base SHA と比べて検査する。
 - Rulesets で、PR のブランチが最新の main を含むことを必須にしている。main が進んだら、ブランチを更新し、新しい SHA で CI、レビュー、承認をやり直す。既存の CI の再実行（re-run）は、元の SHA で検証し直すだけなので、代わりにならない。
 
 ## すぐに止めて報告する条件
