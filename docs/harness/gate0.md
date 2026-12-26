@@ -98,7 +98,7 @@ GATE0_TOOLS_DIR=.gate0-tools python -B -m unittest discover -s tools/gate0/tests
 
 | 対策 | 何を防ぐか | 状態 | 強さと限界 |
 |---|---|---|---|
-| 検査のプログラムを base の側から実行する | PR の側で `tools/gate0/` を書き換えて、その PR を合格させること | **実装済み**（GitHub Actions 上では未検証） | ワークフローのファイル自体は PR の側のものが使われる（`pull_request` の仕様）。ワークフローを書き換えられると、この対策も外せる |
+| 検査のプログラムを base の側から実行する | PR の側で `tools/gate0/` を書き換えて、その PR を合格させること | **実装済み**（GitHub Actions 上では、PR #5 で base の側が使われることを確かめた） | ワークフローのファイル自体は PR の側のものが使われる（`pull_request` の仕様）。ワークフローを書き換えられると、この対策も外せる |
 | G0-10（品質ゲートの変更の分離） | 実装の PR に、検査を弱める変更を紛れ込ませること | **実装済み**（base の側から実行） | 同じく、ワークフローを書き換えられると外せる。分離と宣言を強制するだけで、変更の中身の妥当性は人とレビューで判断する |
 | 外部ツールのバージョンと SHA-256 の固定 | ツールのすり替え | **実装済み** | `tools.lock.json` は base の側のものを使う |
 | PR の側の `.gitleaks.toml`、`.gitleaksignore`、`gitleaks:allow`、actionlint の設定を無視する | PR の側で許可リストを足して、検出を止めること | **実装済み**（テストで確認。`.gitleaksignore` は正しい書式の指紋で確認） | gitleaks は、検査するフォルダの `.gitleaksignore` を、指定とは別に読む。そのため作業ツリーではなく `.git` のフォルダを検査させる |
@@ -122,7 +122,7 @@ GATE0_TOOLS_DIR=.gate0-tools python -B -m unittest discover -s tools/gate0/tests
 1. （導入時）Gate 0 を追加する PR を独立レビューし、オーナーが push を承認する。
 2. GitHub Actions 上で、正常系が合格することを確かめる（Gate 0 を追加する PR 自身。base に Gate 0 がないので、PR の側の Gate 0 が使われる）。
 3. 【未完了】意図的に異常系を入れた検証用の PR で、検査ごとに不合格になることを確かめる（merge しない）。
-4. 必須にしない状態で merge し、その後の PR で、base の側の Gate 0 が使われることを確かめる。
+4. 必須にしない状態で merge し、その後の PR で、base の側の Gate 0 が使われることを確かめる。→ 2026-12-26 に PR #5 で確かめた（`trusted source: base`）。
 5. オーナーが Rulesets で `gate0` を必須のチェックにする（強制 push と削除の禁止、PR の必須化も合わせて）。→ 2026-12-26 までに設定した。
 6. 【未完了】必須にした後、異常系の PR が merge できないことを確かめる。
 
@@ -155,7 +155,7 @@ GitHub のランナーには、開発者の Git の設定（名前、メール�
 2. 外部の Action を使わず、外部ツールを SHA-256 で固定して取得する方針
 3. 品質ゲートのファイルの範囲と、G0-10 で文書の変更だけは混ぜてよいとする判断
 4. G0-3 で、コミッターの `noreply@github.com`（GitHub の Web 上の操作で作られるコミット）を許す判断
-5. G0-5 の閾値（10 MiB と 100 MiB）。LFS の対象の拡張子は、Unity の移行で決める
+5. G0-5 の閾値（10 MiB と 100 MiB）。LFS の対象の拡張子は、リポジトリの直下の `.gitattributes` で決めた（2026-12-26）
 
 ほかの未決事項:
 

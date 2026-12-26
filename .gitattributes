@@ -1,0 +1,55 @@
+# 改行: 文字のファイルは、リポジトリの中では LF にそろえる（文字かバイナリかは Git が判断する）
+* text=auto
+
+# Unity の YAML。Unity は LF で書き出す。.asset にはバイナリのものもあるので、text と決め打ちしない
+*.unity              text=auto eol=lf
+*.prefab             text=auto eol=lf
+*.asset              text=auto eol=lf
+*.mat                text=auto eol=lf
+*.meta               text=auto eol=lf
+*.anim               text=auto eol=lf
+*.controller         text=auto eol=lf
+*.overrideController text=auto eol=lf
+*.physicMaterial     text=auto eol=lf
+*.physicsMaterial2D  text=auto eol=lf
+*.lighting           text=auto eol=lf
+*.mixer              text=auto eol=lf
+*.playable           text=auto eol=lf
+
+# Git LFS の対象は、大文字の拡張子（.PNG など）でも漏れないように [pP] の形で書く。
+# Git の属性の照合は、環境（core.ignorecase）によって大文字と小文字を区別するため
+
+# Git LFS: 画像
+*.[pP][nN][gG] filter=lfs diff=lfs merge=lfs -text
+*.[jJ][pP][gG] filter=lfs diff=lfs merge=lfs -text
+*.[jJ][pP][eE][gG] filter=lfs diff=lfs merge=lfs -text
+*.[gG][iI][fF] filter=lfs diff=lfs merge=lfs -text
+*.[bB][mM][pP] filter=lfs diff=lfs merge=lfs -text
+*.[tT][gG][aA] filter=lfs diff=lfs merge=lfs -text
+*.[tT][iI][fF] filter=lfs diff=lfs merge=lfs -text
+*.[tT][iI][fF][fF] filter=lfs diff=lfs merge=lfs -text
+*.[pP][sS][dD] filter=lfs diff=lfs merge=lfs -text
+*.[eE][xX][rR] filter=lfs diff=lfs merge=lfs -text
+*.[hH][dD][rR] filter=lfs diff=lfs merge=lfs -text
+
+# Git LFS: 音
+*.[wW][aA][vV] filter=lfs diff=lfs merge=lfs -text
+*.[mM][pP]3 filter=lfs diff=lfs merge=lfs -text
+*.[oO][gG][gG] filter=lfs diff=lfs merge=lfs -text
+*.[aA][iI][fF] filter=lfs diff=lfs merge=lfs -text
+*.[aA][iI][fF][fF] filter=lfs diff=lfs merge=lfs -text
+
+# Git LFS: 3D モデル
+*.[fF][bB][xX] filter=lfs diff=lfs merge=lfs -text
+*.[oO][bB][jJ] filter=lfs diff=lfs merge=lfs -text
+*.[bB][lL][eE][nN][dD] filter=lfs diff=lfs merge=lfs -text
+*.[gG][lL][bB] filter=lfs diff=lfs merge=lfs -text
+
+# Git LFS: 動画とフォント
+*.[mM][pP]4 filter=lfs diff=lfs merge=lfs -text
+*.[wW][eE][bB][mM] filter=lfs diff=lfs merge=lfs -text
+*.[tT][tT][fF] filter=lfs diff=lfs merge=lfs -text
+*.[oO][tT][fF] filter=lfs diff=lfs merge=lfs -text
+
+# 移行前のひな形のアイコン。LFS を使わずに登録済み。移行の PR で消えるので、次に .gitattributes を変えるときにこの行も消す
+/Assets/TutorialInfo/Icons/URP.png -filter -diff -merge -text
