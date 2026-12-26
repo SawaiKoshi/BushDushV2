@@ -72,7 +72,10 @@ GATE0_TOOLS_DIR=.gate0-tools python -B -m unittest discover -s tools/gate0/tests
 ```
 
 - Python 3.10 以降の標準ライブラリだけを使います。追加のインストールは要りません。
-- Gate 0 は push の後の確認です。noreply の確認は、push の前にも続けてください（[task-contract](task-contract-template.md)）。ローカルでも、push の前に `--only G0-3` で確かめられます。
+- **push の前に必ず実行します。** CI は push の後に動くので、秘密情報やメールアドレスの公開は防げません。
+  - G0-2（秘密情報）と G0-3（noreply）の行が PASS であることを確かめます。
+  - ローカルでは、SKIP があっても全体は PASS になります（たとえば gitleaks がないと G0-2 は SKIP）。全体の結果や終了コードだけで判断しません。
+- PR 本文の下書きも検査するときは、`{"pull_request": {"body": "<本文>"}}` という形の JSON ファイルを作り、`--event <ファイル>` で渡します（G0-7 と G0-10）。
 
 ## 技術の選び方
 
@@ -112,14 +115,16 @@ GATE0_TOOLS_DIR=.gate0-tools python -B -m unittest discover -s tools/gate0/tests
 「エージェントがワークフローを書き換える」ことは、App に Workflows の権限を与えないことで防ぎます。
 検査を弱める変更そのものの妥当性は、これまでどおり人の確認（G0-10 による分離と宣言、オーナーの承認、独立レビュー）で判断します。
 
-## 導入の手順（予定）
+## 導入の手順（最初に導入したときの記録と、残っている確認）
 
-1. この PR を独立レビューし、オーナーが push を承認する。
-2. GitHub Actions 上で、正常系が合格することを確かめる（この PR 自身。base に Gate 0 がないので、PR の側の Gate 0 が使われる）。
-3. 意図的に異常系を入れた検証用の PR で、検査ごとに不合格になることを確かめる（merge しない）。
+今の PR の流れは [stop-and-approval](stop-and-approval.md) にあります。
+
+1. （導入時）Gate 0 を追加する PR を独立レビューし、オーナーが push を承認する。
+2. GitHub Actions 上で、正常系が合格することを確かめる（Gate 0 を追加する PR 自身。base に Gate 0 がないので、PR の側の Gate 0 が使われる）。
+3. 【未完了】意図的に異常系を入れた検証用の PR で、検査ごとに不合格になることを確かめる（merge しない）。
 4. 必須にしない状態で merge し、その後の PR で、base の側の Gate 0 が使われることを確かめる。
 5. オーナーが Rulesets で `gate0` を必須のチェックにする（強制 push と削除の禁止、PR の必須化も合わせて）。→ 2026-12-26 までに設定した。
-6. 必須にした後、異常系の PR が merge できないことを確かめる。
+6. 【未完了】必須にした後、異常系の PR が merge できないことを確かめる。
 
 ## 検査を追加・変更するとき
 
