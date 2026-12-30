@@ -32,6 +32,8 @@
 | PR ごとの自動の検査（Gate 0） | [docs/harness/gate0.md](docs/harness/gate0.md) |
 | 独立レビューの手順 | [docs/harness/independent-review.md](docs/harness/independent-review.md) |
 | Run・Trace の記録 | [docs/harness/runs-and-traces.md](docs/harness/runs-and-traces.md) |
+| 面白さ、操作感、演出、ステージ、試遊（**この作業を始める前に読む**） | [bushdush-game-experience](.agents/skills/bushdush-game-experience/SKILL.md) |
+| 素材（画像、音、3D モデル、フォント）の選び方と、公開してよい条件 | [docs/harness/asset-policy.md](docs/harness/asset-policy.md) |
 | Skills の置き場所と導入条件 | [docs/harness/skills-policy.md](docs/harness/skills-policy.md) |
 | Git 差分を使ったオーナーの学習 | [docs/harness/learning-from-diffs.md](docs/harness/learning-from-diffs.md) |
 | 設計判断とその理由（ADR） | [docs/adr/README.md](docs/adr/README.md) |

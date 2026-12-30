@@ -92,6 +92,7 @@ ADR の中で使うフェーズ名です。番号はオーナーの指示に合�
 | [0008](0008-github-permissions-and-gate0-first.md) | GitHub の権限を最小にし、Gate 0 を Rulesets より先に導入する | accepted | approved 2026-12-16 |
 | [0009](0009-quality-gates-1-3.md) | 品質ゲート Gate 1〜3 の具体的な構成 | proposed | pending |
 | [0010](0010-agents-submit-prs-via-github-app.md) | エージェントは 1 つの GitHub App で PR の提出まで行い、承認と merge はオーナーだけが行う | accepted | approved 2026-12-24 |
+| [0011](0011-game-experience-skill-and-asset-policy.md) | ゲーム体験の知識は独自の Skill 1 つにまとめ、公開できる素材だけを使う | accepted | approved 2026-12-30 |
 
 - 「判断の承認」は、各 ADR の `owner_approval.decision` と同じ値です。
 - ADR の記述そのものは、オーナーが確認するまで `document: pending` です。更新の手順は上の「文書の確認」にあります。
